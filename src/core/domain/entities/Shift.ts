@@ -7,6 +7,8 @@ export interface OpenShift {
   openingCashFloat: number;
   cashierId: string;
   cashierName: string | null;
+  /** Nothing done on it yet: no payment, refund, cash movement, table or room opened. */
+  isEmpty: boolean;
 }
 
 /** A POS device and the shift open on it now. */
@@ -20,6 +22,8 @@ export interface CurrentShift {
   /** A daily shift is due a day after it opened; a per-login one has none. */
   dueAt: string | null;
   overdue: boolean;
+  /** When the last shift on this POS device was closed. */
+  lastClosedAt: string | null;
 }
 
 export interface ShiftSummary {

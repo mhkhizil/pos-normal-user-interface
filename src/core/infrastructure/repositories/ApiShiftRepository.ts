@@ -43,10 +43,12 @@ const toCurrent = (response: unknown): CurrentShift => {
           openingCashFloat: money(shift.openingCashFloat),
           cashierId: String(shift.cashierId || ""),
           cashierName: shift.cashierName ? String(shift.cashierName) : null,
+          isEmpty: shift.isEmpty === true,
         }
       : null,
     dueAt: body.dueAt ? String(body.dueAt) : null,
     overdue: Boolean(body.overdue),
+    lastClosedAt: body.lastClosedAt ? String(body.lastClosedAt) : null,
   };
 };
 

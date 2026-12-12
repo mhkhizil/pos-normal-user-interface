@@ -26,14 +26,21 @@ interface PosWorkspaceSetupModalProps {
   errorMessage?: string | null;
   notice?: string | null;
   currentShift: CurrentShift | null;
+  /** When this device's last shift closed, if that was too recent to open one by itself. */
+  recentCloseAt: string | null;
   onLocationChange: (locationId: string) => void;
   onRegisterChange: (registerId: string) => void;
   onOpenSession: () => void;
+  /** Closes another cashier's shift that has nothing on it, then opens yours. */
+  onReplaceEmptyShift: (sessionId: string) => void;
   onShiftClosed: () => void;
   onContinue: () => void;
   /** Escape hatch: sign out so a stuck user is never trapped in this dialog. */
   onLogout?: () => void;
 }
+
+const closedTimeLabel = (value: string) =>
+  new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 
 export function PosWorkspaceSetupModal({
   open,
@@ -46,9 +53,11 @@ export function PosWorkspaceSetupModal({
   errorMessage,
   notice,
   currentShift,
+  recentCloseAt,
   onLocationChange,
   onRegisterChange,
   onOpenSession,
+  onReplaceEmptyShift,
   onShiftClosed,
   onContinue,
   onLogout,
@@ -62,6 +71,7 @@ export function PosWorkspaceSetupModal({
   const shift = currentShift?.registerId === activePosRegisterId ? currentShift : null;
   const dayOver = Boolean(activePosSessionId && shift?.overdue);
   const someoneElses = !activePosSessionId && shift?.shift ? shift.shift : null;
+  const justClosed = shift && !shift.shift ? recentCloseAt : null;
   const canContinue = Boolean(
     activeLocationId && activePosRegisterId && activePosSessionId && !dayOver && !isLoading
   );
@@ -161,6 +171,21 @@ export function PosWorkspaceSetupModal({
             </div>
           ) : activePosSessionId ? (
             <p className="text-sm text-slate-500 dark:text-slate-400">{t("cashier.pos.sessionActive")}</p>
+          ) : someoneElses?.isEmpty ? (
+            <div className="space-y-2 rounded-lg border border-amber-900/60 bg-amber-950/30 p-3">
+              <p className="font-medium text-amber-200">
+                {t("shift.openBy", { name: someoneElses.cashierName ?? "—" })}{" "}
+                {t("shift.openByEmpty")}
+              </p>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={isLoading}
+                onClick={() => onReplaceEmptyShift(someoneElses.id)}
+              >
+                {t("shift.replaceEmpty")}
+              </Button>
+            </div>
           ) : someoneElses ? (
             <div className="space-y-2 rounded-lg border border-amber-900/60 bg-amber-950/30 p-3">
               <p className="font-medium text-amber-200">
@@ -175,6 +200,13 @@ export function PosWorkspaceSetupModal({
               >
                 {t("shift.closeTheirs")}
               </Button>
+            </div>
+          ) : activePosRegisterId && justClosed ? (
+            <div className="space-y-1 rounded-lg border border-sky-900/60 bg-sky-950/30 p-3">
+              <p className="font-medium text-sky-200">
+                {t("shift.closedAt", { time: closedTimeLabel(justClosed) })}
+              </p>
+              <p className="text-sm text-sky-300/90">{t("shift.closedAtHint")}</p>
             </div>
           ) : activePosRegisterId ? (
             <p className="text-sm text-slate-500 dark:text-slate-400">{t("shift.openHint")}</p>
