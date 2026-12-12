@@ -1571,6 +1571,12 @@
   "Send KDS": {
     "my": "KDS ပို့မည်"
   },
+  "Show breakdown": {
+    "my": "အသေးစိတ် ပြမည်"
+  },
+  "Hide breakdown": {
+    "my": "အသေးစိတ် ဖျောက်မည်"
+  },
   "Picked up": {
     "my": "လာယူပြီး"
   },
@@ -1921,5 +1927,32 @@
   },
   "Rejected": {
     "my": "ငြင်းပယ်ပြီး"
+  },
+  "FOC bill": {
+    "my": "FOC ဘေလ်"
+  },
+  "Give the whole bill away · {{room}}": {
+    "my": "ဘေလ်တစ်ခုလုံး အခမဲ့ပေးမည် · {{room}}"
+  },
+  "Every item and the room's time are comped under the reason and the bill closes at 0. Stock is taken and no payment follows.": {
+    "my": "ပစ္စည်းအားလုံးနှင့် အခန်းချိန်ကို ဤအကြောင်းရင်းအောက်တွင် အခမဲ့ပြုပြီး ဘေလ်ကို 0 ဖြင့် ပိတ်မည်။ ပစ္စည်းလက်ကျန် ထွက်သွားမည်ဖြစ်ပြီး ငွေပေးချေမှု မလိုပါ။"
+  },
+  "Given away": {
+    "my": "အခမဲ့ပေးသည့်ငွေ"
+  },
+  "No FOC reason is set up. An owner adds one in Admin under Discount reasons.": {
+    "my": "FOC အကြောင်းရင်း မရှိသေးပါ။ ပိုင်ရှင်က Admin ရှိ Discount reasons တွင် ထည့်ရမည်။"
+  },
+  "Comp the bill": {
+    "my": "ဘေလ်ကို အခမဲ့ပြုမည်"
+  },
+  "FOC reason": {
+    "my": "FOC အကြောင်းရင်း"
+  },
+  "Bill comped. Nothing is left to pay.": {
+    "my": "ဘေလ် အခမဲ့ပြုပြီးပါပြီ။ ပေးချေရန် မကျန်ပါ။"
+  },
+  "Unable to comp this bill.": {
+    "my": "ဤဘေလ်ကို အခမဲ့ပြု၍ မရပါ။"
   }
 }

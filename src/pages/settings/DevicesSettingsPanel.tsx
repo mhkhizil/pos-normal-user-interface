@@ -82,6 +82,16 @@ export function DevicesSettingsPanel() {
   } = usePosWorkspace();
   const tenantId = String(user?.tenantId || "");
   const connection = usePrinterConnection(tenantId, activePosRegisterId);
+  // The agent is installed but the page could not use it (origin/CORS, timeout,
+  // or a contract the POS does not speak). Say so instead of showing a plain QZ row.
+  const agentUnusable =
+    !connection.printAgent.available &&
+    (connection.printAgent.status === "unreachable" ||
+      connection.printAgent.status === "incompatible");
+  const agentUnusableLabel =
+    connection.printAgent.status === "incompatible"
+      ? t("settings.devices.engineAgentIncompatible")
+      : t("settings.devices.engineAgentUnreachable");
   const { printers, listPrinters } = useKitchenPrinterManagement();
   const sync = usePosSync({
     tenantId,
@@ -263,31 +273,51 @@ export function DevicesSettingsPanel() {
           </Button>
           <StatusRow
             label={t("settings.devices.printingDeployment")}
-            value={qzVersion || "—"}
+            value={
+              connection.printAgent.available
+                ? t("settings.devices.engineAgent", {
+                    version: connection.printAgent.version,
+                  })
+                : agentUnusable
+                  ? agentUnusableLabel
+                  : qzVersion || "—"
+            }
             ok={connection.isConnected}
           />
-          <StatusRow
-            label={t("settings.devices.licensePrinting")}
-            value={t("settings.devices.qzFreeLicense")}
-            ok={connection.isConnected}
-          />
+          {connection.printAgent.available ? null : (
+            <StatusRow
+              label={t("settings.devices.licensePrinting")}
+              value={t("settings.devices.qzFreeLicense")}
+              ok={connection.isConnected}
+            />
+          )}
           <StatusRow
             label={t("settings.devices.directPrinting")}
             value={
               connection.nativeBridge
                 ? t("settings.devices.directPrintingReady")
-                : t("settings.devices.directPrintingMissing")
+                : connection.printAgent.available
+                  ? t("settings.devices.directPrintingDesktop")
+                  : t("settings.devices.directPrintingMissing")
             }
-            ok={connection.nativeBridge}
+            ok={connection.nativeBridge || connection.printAgent.available}
           />
           <StatusRow
-            label={t("settings.devices.qzTray")}
-            value={
-              connection.isConnected
-                ? t("settings.printer.connected")
-                : t("settings.printer.disconnected")
+            label={
+              connection.printAgent.available || agentUnusable
+                ? t("settings.devices.printingEngine")
+                : t("settings.devices.qzTray")
             }
-            ok={connection.isConnected}
+            value={
+              connection.printAgent.available
+                ? t("settings.devices.engineAgentShort")
+                : agentUnusable
+                  ? agentUnusableLabel
+                  : connection.isConnected
+                    ? t("settings.printer.connected")
+                    : t("settings.printer.disconnected")
+            }
+            ok={connection.printAgent.available || connection.isConnected}
           />
           <StatusRow
             label={t("settings.devices.localPrinting")}

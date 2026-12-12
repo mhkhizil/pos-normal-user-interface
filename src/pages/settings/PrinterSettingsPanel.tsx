@@ -12,7 +12,7 @@ import { useAuth } from "@/core/presentation/hooks/useAuth";
 import { useKdsStationManagement } from "@/core/presentation/hooks/useKdsStationManagement";
 import { useKitchenPrinterManagement } from "@/core/presentation/hooks/useKitchenPrinterManagement";
 import { usePosWorkspace } from "@/core/presentation/hooks/usePosWorkspace";
-import { isBrowserPrinting } from "@/core/infrastructure/printing/PrinterClient";
+import { isBrowserPrinting, isAgentPrinting } from "@/core/infrastructure/printing/PrinterClient";
 import { usePrinterConnection } from "@/core/presentation/hooks/usePrinterConnection";
 import {
   PrinterBinding,
@@ -62,6 +62,7 @@ export function PrinterSettingsPanel() {
   } = useKdsStationManagement();
   const connection = usePrinterConnection(tenantId, activePosRegisterId);
   const nativeBridge = connection.nativeBridge;
+  const agentPrinting = isAgentPrinting();
 
   const [selectedBackendId, setSelectedBackendId] = useState("");
   const [selectedBindingId, setSelectedBindingId] = useState("");
@@ -87,6 +88,7 @@ export function PrinterSettingsPanel() {
   );
   const [notice, setNotice] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [cleaningPrinters, setCleaningPrinters] = useState(false);
 
   useEffect(() => {
     removeLocalOnlyPrinterBindings(tenantId, activePosRegisterId || "");
@@ -183,19 +185,32 @@ export function PrinterSettingsPanel() {
     setLocalError(null);
   };
 
-  const draftBinding = (): PrinterBinding => ({
-    id: selectedBindingId || selectedBackendId || localId(),
-    backendPrinterId: selectedBackendId || undefined,
-    transport,
-    displayName: name.trim(),
-    deviceName: transport === "NETWORK" ? undefined : deviceName,
-    host: transport === "NETWORK" ? ipAddress.trim() : undefined,
-    port: transport === "NETWORK" ? Number(port) : undefined,
-    sectors,
-    printsFor,
-    lastVerifiedAt: "",
-    lastError: null,
-  });
+  const draftBinding = (): PrinterBinding => {
+    const stored = connection.bindings.find(
+      (item) => item.id === (selectedBindingId || selectedBackendId)
+    );
+    const discovered = transport === "USB" ? connection.printerIdentity(deviceName) : {};
+    // Keep the identity a previous rebound saved for this same queue. Without
+    // this, Save replaces the record and silently drops the queue-rename
+    // protection the agent wrote.
+    const storedIdentity =
+      transport === "USB" && stored?.deviceName === deviceName ? stored : null;
+    return {
+      id: selectedBindingId || selectedBackendId || localId(),
+      backendPrinterId: selectedBackendId || undefined,
+      transport,
+      displayName: name.trim(),
+      deviceName: transport === "NETWORK" ? undefined : deviceName,
+      host: transport === "NETWORK" ? ipAddress.trim() : undefined,
+      port: transport === "NETWORK" ? Number(port) : undefined,
+      hardwareId: discovered.hardwareId ?? storedIdentity?.hardwareId,
+      portName: discovered.portName ?? storedIdentity?.portName,
+      sectors,
+      printsFor,
+      lastVerifiedAt: "",
+      lastError: null,
+    };
+  };
 
   const servesKds = sectors.includes("KDS");
   /** A printer that prints slips has to say which parts of the venue they belong to. */
@@ -243,6 +258,33 @@ export function PrinterSettingsPanel() {
           ? caught.message
           : t("settings.printer.testFailed")
       );
+    }
+  };
+
+  const cleanupPrinters = async () => {
+    if (cleaningPrinters) return;
+    setNotice(null);
+    setLocalError(null);
+    setCleaningPrinters(true);
+    try {
+      const report = await connection.cleanupPrinters(transport);
+      const removed = report.removedQueues?.length ?? 0;
+      const failed = report.failedQueues?.length ?? 0;
+      setNotice(
+        failed
+          ? t("settings.printer.agentCleanupPartial", { count: removed, failed })
+          : removed
+            ? t("settings.printer.agentCleanupDone", { count: removed })
+            : t("settings.printer.agentCleanupNone")
+      );
+    } catch (caught) {
+      setLocalError(
+        caught instanceof Error
+          ? caught.message
+          : t("settings.printer.agentCleanupFailed")
+      );
+    } finally {
+      setCleaningPrinters(false);
     }
   };
 
@@ -450,9 +492,11 @@ export function PrinterSettingsPanel() {
             <p className="mt-1 text-xs text-slate-500">
               {nativeBridge
                 ? t("settings.printer.nativeRequirement")
-                : isBrowserPrinting()
-                  ? t("settings.printer.mobileRequirement")
-                  : t("settings.printer.qzRequirement")}
+                : agentPrinting
+                  ? t("settings.printer.agentRequirement")
+                  : isBrowserPrinting()
+                    ? t("settings.printer.mobileRequirement")
+                    : t("settings.printer.qzRequirement")}
             </p>
           </div>
           <span
@@ -467,16 +511,20 @@ export function PrinterSettingsPanel() {
               ? t(
                   nativeBridge
                     ? "settings.printer.nativeConnected"
-                    : isBrowserPrinting()
-                      ? "settings.printer.mobileConnected"
-                      : "settings.printer.connected"
+                    : agentPrinting
+                      ? "settings.printer.agentConnected"
+                      : isBrowserPrinting()
+                        ? "settings.printer.mobileConnected"
+                        : "settings.printer.connected"
                 )
               : t(
                   nativeBridge
                     ? "settings.printer.nativeDisconnected"
-                    : isBrowserPrinting()
-                      ? "settings.printer.mobileDisconnected"
-                      : "settings.printer.disconnected"
+                    : agentPrinting
+                      ? "settings.printer.agentDisconnected"
+                      : isBrowserPrinting()
+                        ? "settings.printer.mobileDisconnected"
+                        : "settings.printer.disconnected"
                 )}
           </span>
         </div>
@@ -513,6 +561,47 @@ export function PrinterSettingsPanel() {
             </dd>
           </div>
         </dl>
+
+        {!agentPrinting && connection.printAgent.status === "unreachable" ? (
+          <p className="mt-4 rounded bg-amber-50 p-3 text-sm text-amber-800">
+            {t("settings.printer.agentUnreachable")}
+          </p>
+        ) : null}
+
+        {!agentPrinting && connection.printAgent.status === "incompatible" ? (
+          <p className="mt-4 rounded bg-amber-50 p-3 text-sm text-amber-800">
+            {connection.printAgent.error ||
+              t("settings.printer.agentIncompatible", {
+                version: connection.printAgent.version || "—",
+              })}
+          </p>
+        ) : null}
+
+        {agentPrinting ? (
+          <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white p-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-slate-800">
+                {t("settings.printer.agentTitle", {
+                  version: connection.printAgent.version || "—",
+                })}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                {connection.printAgent.elevated
+                  ? t("settings.printer.agentElevated")
+                  : t("settings.printer.agentNotElevated")}
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!connection.printAgent.elevated || cleaningPrinters}
+              isLoading={cleaningPrinters}
+              onClick={() => void cleanupPrinters()}
+            >
+              {t("settings.printer.agentCleanup")}
+            </Button>
+          </div>
+        ) : null}
 
         {(localError || apiError || connection.error) && (
           <p className="mt-4 rounded bg-red-50 p-3 text-sm text-red-700">
@@ -588,6 +677,10 @@ export function PrinterSettingsPanel() {
                 <p className="sm:col-span-2 text-xs text-slate-500">
                   {t("settings.printer.networkNativeHint")}
                 </p>
+              ) : agentPrinting ? (
+                <p className="sm:col-span-2 text-xs text-slate-500">
+                  {t("settings.printer.agentNetworkHint")}
+                </p>
               ) : isBrowserPrinting() ? (
                 <p className="sm:col-span-2 text-xs text-slate-500">
                   {t("settings.printer.networkAndroidHint")}
@@ -632,7 +725,9 @@ export function PrinterSettingsPanel() {
                 </Button>
               </div>
               <p className="mt-1 text-xs text-slate-500">
-                {t("settings.printer.usbDiscoverHint")}
+                {agentPrinting
+                  ? t("settings.printer.agentUsbHint")
+                  : t("settings.printer.usbDiscoverHint")}
               </p>
             </label>
           )}

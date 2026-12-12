@@ -34,6 +34,11 @@ let orderLinesState: {
   productName?: string;
   note?: string;
 }[] = [];
+let discountReasonsState: {
+  id: string;
+  name: string;
+  isActive: boolean;
+}[] = [];
 
 const spaPackages: {
   id: string;
@@ -65,6 +70,8 @@ const mocks = vi.hoisted(() => ({
   closeSession: vi.fn(),
   updateRoom: vi.fn(),
   fetchOrderLines: vi.fn(),
+  compOrderLine: vi.fn(),
+  fetchDiscountReasons: vi.fn(),
   lookupCard: vi.fn(),
   getWallet: vi.fn(),
   requireCashierContext: vi.fn(),
@@ -139,6 +146,8 @@ const paidQuote = {
 };
 
 let rooms: Record<string, unknown>[] = [freeRoom];
+/** The quote the board reads; a room paid at the end answers differently. */
+let quoteState = paidQuote;
 
 vi.mock("@/components/shift/shiftApi", () => ({
   shiftApi: () => ({ approve: mocks.approve }),
@@ -180,7 +189,7 @@ vi.mock("@/core/presentation/hooks/useRoomPromotions", () => ({
 vi.mock("@/core/presentation/hooks/useKtvManagement", () => ({
   useKtvManagement: () => ({
     rooms,
-    quote: paidQuote,
+    quote: quoteState,
     isLoading: false,
     error: null,
     fetchBoard: mocks.fetchBoard,
@@ -255,8 +264,8 @@ vi.mock("@/core/presentation/hooks/useCashier", () => ({
     paymentMethods: [
       { id: "card-method", tenantId: "tenant-1", name: "Guest Card", kind: "GUEST_CARD" },
     ],
-    discountReasons: [],
-    fetchDiscountReasons: () => Promise.resolve(),
+    discountReasons: discountReasonsState,
+    fetchDiscountReasons: mocks.fetchDiscountReasons,
     fetchProducts: mocks.noop,
     fetchProduct: mocks.fetchProduct,
     fetchProductVariants: mocks.noop,
@@ -272,6 +281,7 @@ vi.mock("@/core/presentation/hooks/useSalesOrderManagement", () => ({
     deleteOrderLine: mocks.noop,
     settleOrder: mocks.noop,
     fetchOrderBill: mocks.fetchOrderBill,
+    compOrderLine: mocks.compOrderLine,
   }),
 }));
 vi.mock("@/core/presentation/hooks/useExtraFees", () => ({
@@ -342,13 +352,17 @@ describe("KtvBoardPage", () => {
     mocks.approve.mockResolvedValue({ token: "approval-token" });
     venueState = { paymentTiming: "PAY_WHEN_ORDERING" };
     rooms = [freeRoom];
+    quoteState = paidQuote;
     rentalsState = [];
     orderLinesState = [];
+    discountReasonsState = [];
     promotionState.running = [];
     promotionState.discounts = {};
     mocks.fetchBoard.mockResolvedValue(rooms);
     mocks.getQuote.mockResolvedValue(paidQuote);
     mocks.fetchOrderLines.mockResolvedValue({ lines: [] });
+    mocks.fetchDiscountReasons.mockResolvedValue(undefined);
+    mocks.compOrderLine.mockResolvedValue({ id: "line-1", status: "COMPED" });
     mocks.lookupCard.mockResolvedValue(card);
     mocks.getWallet.mockResolvedValue(wallet);
     mocks.requireCashierContext.mockResolvedValue({
@@ -1009,6 +1023,105 @@ describe("KtvBoardPage", () => {
 
       expect(await screen.findByRole("button", { name: /Myanmar Beer/ })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Herbal tea/ })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("FOC bill", () => {
+    /** A room paid at the end: the bill waits at the till instead of on a card. */
+    const dueQuote = {
+      ...paidQuote,
+      prepaid: false,
+      paidTotal: "0.0000",
+      paymentTiming: "PAY_AT_END",
+      amountDue: "84000.0000",
+      runningTotal: "84000.0000",
+    };
+
+    const openBillAtEnd = async () => {
+      venueState = { paymentTiming: "PAY_AT_END" };
+      rooms = [busyRoom];
+      quoteState = dueQuote;
+      orderLinesState = [
+        { id: "line-1", variantId: "variant-ktv", quantity: "2", unitPrice: "40000" },
+        { id: "line-2", variantId: "variant-beer", quantity: "1", unitPrice: "4000" },
+      ];
+      mocks.fetchOrderLines.mockResolvedValue({ lines: orderLinesState });
+      mocks.fetchOrderBill.mockResolvedValue({
+        orderId: "order-1",
+        subtotal: "84000.0000",
+        totalDiscount: "0.0000",
+        addedTax: "0.0000",
+        totalTax: "0.0000",
+        serviceCharge: "0.0000",
+        serviceChargeTax: "0.0000",
+        grandTotal: "84000.0000",
+      });
+      mocks.closeSession.mockResolvedValue({
+        ...dueQuote,
+        state: "CLOSED",
+        asOf: "2026-09-26T13:00:00Z",
+      });
+      renderPage();
+      fireEvent.click(screen.getByRole("button", { name: /K1/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "ktvPos.goToPay" }));
+      fireEvent.click(await screen.findByRole("button", { name: "ktvPos.focBill" }));
+    };
+
+    it("comps every line, closes the room and prints a bill that comes to 0", async () => {
+      discountReasonsState = [{ id: "reason-birthday", name: "Birthday", isActive: true }];
+      await openBillAtEnd();
+
+      fireEvent.click(await screen.findByRole("button", { name: "Birthday" }));
+      fireEvent.click(screen.getByRole("button", { name: "ktvPos.focBillConfirm" }));
+
+      // Each line is comped under the reason, so the FOC report can name it.
+      await waitFor(() => expect(mocks.compOrderLine).toHaveBeenCalledTimes(2));
+      expect(mocks.compOrderLine).toHaveBeenNthCalledWith(1, "order-1", "line-1", {
+        compReasonId: "reason-birthday",
+      });
+      expect(mocks.compOrderLine).toHaveBeenNthCalledWith(2, "order-1", "line-2", {
+        compReasonId: "reason-birthday",
+      });
+      // The room is closed after the comp, which is what completes the bill at 0.
+      expect(mocks.closeSession).toHaveBeenCalledWith("ktv-session-1", expect.anything());
+
+      await waitFor(() => expect(mocks.printReceipt).toHaveBeenCalled());
+      const slip = mocks.printReceipt.mock.calls.at(-1)?.[0] as {
+        title: string;
+        total: string;
+        paidAt: string;
+        facts: Array<{ label: string; value: string }>;
+        amounts: Array<{ label: string; amount: string }>;
+      };
+      expect(slip.title).toBe("ktvPos.focBillSlipTitle");
+      expect(slip.total).toBe("0.0000");
+      // The date is an instant the slip reads back in the till's own timezone;
+      // a locale-formatted date can print the wrong day on a day-first device.
+      expect(slip.paidAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/);
+      expect(slip.facts).toEqual([{ label: "ktvPos.focBillReason", value: "Birthday" }]);
+      // What the house paid for is taken off in one row, leaving nothing to collect.
+      expect(slip.amounts).toContainEqual({
+        label: "ktvPos.focBillGivenAway",
+        amount: "-84000.0000",
+      });
+    });
+
+    it("will not give the bill away without a reason to record", async () => {
+      await openBillAtEnd();
+
+      expect(await screen.findByText("ktvPos.focBillNoReason")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "ktvPos.focBillConfirm" })).toBeDisabled();
+      expect(mocks.compOrderLine).not.toHaveBeenCalled();
+    });
+
+    it("keeps the FOC off a bill paid as it goes", async () => {
+      rooms = [busyRoom];
+      renderPage();
+      fireEvent.click(screen.getByRole("button", { name: /K1/ }));
+
+      // The card already paid for this one; there is nothing left to comp.
+      expect(await screen.findByRole("button", { name: "ktvPos.endTreatment" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "ktvPos.focBill" })).not.toBeInTheDocument();
     });
   });
 });

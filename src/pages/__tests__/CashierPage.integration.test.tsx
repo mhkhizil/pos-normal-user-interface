@@ -523,6 +523,12 @@ describe("CashierPage integration", () => {
       await screen.findByRole("button", { name: "cashier.payment.options" }, { timeout: 5000 });
     };
 
+    /** Confirm pay passes the guest-details prompt a take-away sale asks for. */
+    const confirmPay = () => {
+      fireEvent.click(screen.getByRole("button", { name: "cashier.confirmPay" }));
+      fireEvent.click(screen.getByRole("button", { name: "cashier.guestDetails.skip" }));
+    };
+
     beforeEach(() => {
       selectedOrderState = null;
       selectedOrderLinesState = [];
@@ -565,7 +571,7 @@ describe("CashierPage integration", () => {
       if (!includeServiceCharge) fireEvent.click(serviceCheckbox);
       await waitFor(() => expect(screen.getAllByText(Number(expected).toFixed(2)).length).toBeGreaterThan(0));
       fireEvent.click(screen.getByRole("checkbox", { name: "cashier.payment.printBillOnConfirm" }));
-      fireEvent.click(screen.getByRole("button", { name: "cashier.confirmPay" }));
+      confirmPay();
 
       await waitFor(() => expect(mocks.processCheckout).toHaveBeenCalledWith(expect.objectContaining({
         includeTax,
@@ -586,13 +592,30 @@ describe("CashierPage integration", () => {
       expect(mocks.settleOrder).not.toHaveBeenCalled();
     });
 
+    // The bill endpoint takes an amount, never a rate: the till works the
+    // percentage out and the amount is what gets priced and paid.
+    it("turns a discount typed as a percentage into the amount the bill takes off", async () => {
+      productState = { ...product, basePrice: "100.0000", taxRate: 10 };
+      await startDirectBill();
+      fireEvent.click(screen.getByRole("button", { name: /cashier.billOptions.title/ }));
+
+      fireEvent.change(
+        screen.getByRole("textbox", { name: "cashier.orderPanel.discountPercent" }),
+        { target: { value: "10" } }
+      );
+
+      expect(
+        screen.getByRole("textbox", { name: "cashier.orderPanel.discount" })
+      ).toHaveValue("10.0000");
+    });
+
     // The slip prints Tax and Service charge as rows of their own under the
     // items, so its Subtotal is the items' money and the rows add up to TOTAL.
     it("prints the items alone as the subtotal when no bill option was changed", async () => {
       productState = { ...product, basePrice: "100.0000", taxRate: 10 };
       await startDirectBill();
       fireEvent.click(screen.getByRole("checkbox", { name: "cashier.payment.printBillOnConfirm" }));
-      fireEvent.click(screen.getByRole("button", { name: "cashier.confirmPay" }));
+      confirmPay();
 
       await waitFor(() => expect(mocks.printReceipt).toHaveBeenCalled());
       const slip = mocks.printReceipt.mock.calls[0][0];
@@ -614,7 +637,7 @@ describe("CashierPage integration", () => {
       fireEvent.click(await screen.findByRole("button", { name: "pick U Kyaw" }));
       expect(screen.getByText("U Kyaw")).toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole("button", { name: "cashier.confirmPay" }));
+      confirmPay();
 
       await waitFor(() => expect(mocks.processCheckout).toHaveBeenCalled());
       expect(mocks.processCheckout.mock.calls[0][0]).toMatchObject({
@@ -629,7 +652,7 @@ describe("CashierPage integration", () => {
       fireEvent.click(screen.getByRole("button", { name: /HOUSE CREDIT/ }));
       await screen.findByRole("button", { name: "pick U Kyaw" });
 
-      fireEvent.click(screen.getByRole("button", { name: "cashier.confirmPay" }));
+      confirmPay();
 
       expect(await screen.findByText("cashier.credit.required")).toBeInTheDocument();
       expect(mocks.processCheckout).not.toHaveBeenCalled();
@@ -641,7 +664,7 @@ describe("CashierPage integration", () => {
       fireEvent.click(screen.getByRole("button", { name: "cashier.payment.options" }));
       expect(screen.getByRole("checkbox", { name: "cashier.payment.includeTax" })).toBeChecked();
       expect(screen.getByRole("checkbox", { name: "cashier.payment.includeServiceCharge" })).toBeChecked();
-      fireEvent.click(screen.getByRole("button", { name: "cashier.confirmPay" }));
+      confirmPay();
 
       await waitFor(() => expect(mocks.processCheckout).toHaveBeenCalled());
       const payload = mocks.processCheckout.mock.calls[0][0];
@@ -657,7 +680,7 @@ describe("CashierPage integration", () => {
       fireEvent.click(screen.getByRole("button", { name: "cashier.payment.options" }));
       fireEvent.click(screen.getByRole("checkbox", { name: "cashier.payment.includeTax" }));
       fireEvent.click(screen.getByRole("checkbox", { name: "cashier.payment.includeServiceCharge" }));
-      fireEvent.click(screen.getByRole("button", { name: "cashier.confirmPay" }));
+      confirmPay();
       await waitFor(() => expect(mocks.processCheckout).toHaveBeenCalledWith(expect.objectContaining({
         includeTax: false, includeServiceCharge: false,
         payments: [{ paymentMethodId: "cash", amount: "100.0000" }],
@@ -673,13 +696,283 @@ describe("CashierPage integration", () => {
       fireEvent.click(await screen.findByRole("button", { name: "cashier.payment.options" }));
       expect(screen.getByRole("checkbox", { name: "cashier.payment.includeTax" })).toBeChecked();
       expect(screen.getByRole("checkbox", { name: "cashier.payment.includeServiceCharge" })).toBeChecked();
-      fireEvent.click(screen.getByRole("button", { name: "cashier.confirmPay" }));
+      confirmPay();
 
       await waitFor(() => expect(mocks.processCheckout).toHaveBeenCalledTimes(2));
       const secondBill = mocks.processCheckout.mock.calls[1][0];
       expect(secondBill.payments).toEqual([{ paymentMethodId: "cash", amount: "121.0000" }]);
       expect(secondBill).not.toHaveProperty("includeTax");
       expect(secondBill).not.toHaveProperty("includeServiceCharge");
+    });
+  });
+
+  // A bill discount lowers what the guest is charged, so tax belongs on what is
+  // left after it — not on the prices before it.
+  describe("tax after a bill discount", () => {
+    const coffeeAt100 = { ...product, basePrice: "100.0000", taxRate: 10 };
+
+    const typeDiscount = (value: string) => {
+      fireEvent.click(
+        screen.getByRole("button", { name: /cashier\.billOptions\.title/ })
+      );
+      fireEvent.change(
+        screen.getByRole("textbox", { name: "cashier.orderPanel.discount" }),
+        { target: { value } }
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "cashier.billOptions.done" })
+      );
+    };
+
+    beforeEach(() => {
+      venueSettingsState = {
+        defaultTaxRate: null,
+        serviceChargeBps: 0,
+        serviceChargeOn: { BAR: true, SPA: true, KTV: true },
+        serviceChargeTaxRate: 0,
+        kdsDeleteSlips: true,
+      };
+      selectedOrderState = null;
+      selectedOrderLinesState = [];
+      productState = coffeeAt100;
+    });
+
+    it("taxes a quick sale on what is left after the discount", async () => {
+      activeServiceTypeState = "TAKE_AWAY";
+      render(
+        <MemoryRouter initialEntries={["/cashier?view=menu"]}>
+          <CashierPage />
+        </MemoryRouter>
+      );
+      fireEvent.click(screen.getByRole("button", { name: "cashier.newOrder" }));
+      await waitFor(() =>
+        expect(screen.getByText("cashier.orderPanel.cartStarted")).toBeInTheDocument()
+      );
+      fireEvent.click(screen.getByRole("button", { name: /Coffee/ }));
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "cashier.payNow" })).toBeEnabled()
+      );
+
+      typeDiscount("10");
+      fireEvent.click(screen.getByRole("button", { name: "cashier.payNow" }));
+      await screen.findByRole(
+        "button",
+        { name: "cashier.payment.options" },
+        { timeout: 5000 }
+      );
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: "cashier.payment.printBillOnConfirm" })
+      );
+      fireEvent.click(screen.getByRole("button", { name: "cashier.confirmPay" }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "cashier.guestDetails.skip" })
+      );
+
+      await waitFor(() => expect(mocks.processCheckout).toHaveBeenCalled());
+      const bill = mocks.processCheckout.mock.calls[0][0];
+      // 100 − 10 = 90, and 10% of that is 9, so the guest pays 99 and not 100.
+      expect(bill.payments).toEqual([
+        { paymentMethodId: "cash", amount: "99.0000" },
+      ]);
+      await waitFor(() =>
+        expect(mocks.printReceipt).toHaveBeenCalledWith(
+          expect.objectContaining({
+            subtotal: "100.0000",
+            discount: "10.0000",
+            tax: "9.0000",
+            total: "99.0000",
+          })
+        )
+      );
+    });
+
+    it("taxes a saved bill on what is left after the discount", async () => {
+      productState = { ...product, basePrice: "10.0000", taxRate: 5 };
+      selectedOrderLinesState = [orderLine];
+      selectedOrderState = {
+        ...order,
+        serviceType: "DINE_IN",
+        subtotal: "10.0000",
+        totalTax: "0.5000",
+        grandTotal: "10.5000",
+      };
+      // The server prices the bill with the discount it is asked about.
+      mocks.fetchOrderBill.mockImplementation(
+        async (_id: string, query: { discount?: string }) => {
+          const discount = Number(query.discount || 0);
+          const net = Math.max(0, 10 - discount);
+          const tax = Number((net * 0.05).toFixed(4));
+          return {
+            orderId: "order-1",
+            subtotal: "10.0000",
+            totalDiscount: discount.toFixed(4),
+            addedTax: tax.toFixed(4),
+            totalTax: tax.toFixed(4),
+            serviceCharge: "0.0000",
+            serviceChargeTax: "0.0000",
+            grandTotal: (net + tax).toFixed(4),
+          };
+        }
+      );
+
+      render(
+        <MemoryRouter initialEntries={["/cashier?view=menu"]}>
+          <CashierPage />
+        </MemoryRouter>
+      );
+      typeDiscount("2");
+      fireEvent.click(screen.getByRole("button", { name: "cashier.payNow" }));
+
+      // 10 − 2 = 8, and 5% of that is 0.40, so the bill is 8.40 and not 8.50.
+      await waitFor(() =>
+        expect(screen.getAllByText("8.40").length).toBeGreaterThan(0)
+      );
+      expect(mocks.fetchOrderBill).toHaveBeenCalledWith(
+        "order-1",
+        expect.objectContaining({ discount: "2" })
+      );
+    });
+  });
+
+  // A discount typed on one table's bill used to follow the cashier to the next
+  // table, and to be lost when the cashier opened another screen and came back.
+  describe("bill adjustments per table", () => {
+    // A fresh element each time, so a rerender really renders the new order.
+    const bill = () => (
+      <MemoryRouter initialEntries={["/cashier?view=menu"]}>
+        <CashierPage />
+      </MemoryRouter>
+    );
+
+    const openBillOptions = async () => {
+      fireEvent.click(
+        await screen.findByRole("button", { name: /cashier\.billOptions\.title/ })
+      );
+    };
+
+    const closeBillOptions = () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "cashier.billOptions.done" })
+      );
+    };
+
+    /** The discount this bill carries, as Bill & table shows it. */
+    const shownDiscount = async () => {
+      await openBillOptions();
+      const input = screen.getByRole("textbox", {
+        name: "cashier.orderPanel.discount",
+      }) as HTMLInputElement;
+      const value = input.value;
+      closeBillOptions();
+      return value;
+    };
+
+    const typeDiscount = async (value: string) => {
+      await openBillOptions();
+      fireEvent.change(
+        screen.getByRole("textbox", { name: "cashier.orderPanel.discount" }),
+        { target: { value } }
+      );
+      closeBillOptions();
+    };
+
+    it("does not hand one table's discount to the next table", async () => {
+      const { rerender } = render(bill());
+      await typeDiscount("2");
+      expect(await shownDiscount()).toBe("2");
+
+      // Back to the table board, which lets go of the order, then another table.
+      selectedOrderState = null;
+      selectedOrderLinesState = [];
+      rerender(bill());
+      selectedOrderState = { ...order, id: "order-2", orderNumber: "POS-002" };
+      selectedOrderLinesState = [{ ...orderLine, salesOrderId: "order-2" }];
+      rerender(bill());
+
+      expect(await shownDiscount()).toBe("");
+    });
+
+    it("brings a table's discount back after another screen", async () => {
+      const first = render(bill());
+      await typeDiscount("2");
+      first.unmount();
+
+      // The cashier left the till for another screen and opened the table again.
+      render(bill());
+
+      expect(await shownDiscount()).toBe("2");
+    });
+  });
+
+  describe("guest details before payment", () => {
+    const startBill = async () => {
+      render(<MemoryRouter initialEntries={["/cashier?view=menu"]}><CashierPage /></MemoryRouter>);
+      fireEvent.click(
+        screen.queryByRole("button", { name: "cashier.newOrder" }) ??
+          screen.getByRole("button", { name: "cashier.orderPanel.newDineInOrder" })
+      );
+      await waitFor(() =>
+        expect(screen.getByText(/cashier\.orderPanel\.(cartStarted|dineInStarted)/)).toBeInTheDocument()
+      );
+      fireEvent.click(screen.getByRole("button", { name: /Coffee/ }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "cashier.payNow" })).toBeEnabled());
+      fireEvent.click(screen.getByRole("button", { name: "cashier.payNow" }));
+      await screen.findByRole("button", { name: "cashier.payment.options" }, { timeout: 5000 });
+    };
+
+    beforeEach(() => {
+      selectedOrderState = null;
+      selectedOrderLinesState = [];
+      activeServiceTypeState = "TAKE_AWAY";
+      productState = { ...product, basePrice: "100.0000", taxRate: 10 };
+    });
+
+    it("asks for the details and prints them under the cashier", async () => {
+      await startBill();
+      fireEvent.click(screen.getByRole("checkbox", { name: "cashier.payment.printBillOnConfirm" }));
+      fireEvent.click(screen.getByRole("button", { name: "cashier.confirmPay" }));
+
+      // Nothing is paid until the details are skipped or filled in.
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(mocks.processCheckout).not.toHaveBeenCalled();
+
+      fireEvent.change(screen.getByLabelText("cashier.guestDetails.name"), { target: { value: "Aung" } });
+      fireEvent.change(screen.getByLabelText("cashier.guestDetails.location"), { target: { value: "12 Main St" } });
+      fireEvent.change(screen.getByLabelText("cashier.guestDetails.time"), { target: { value: "18:30" } });
+      fireEvent.change(screen.getByLabelText("cashier.guestDetails.phone"), { target: { value: "0912345" } });
+      fireEvent.click(screen.getByRole("button", { name: "cashier.guestDetails.continue" }));
+
+      await waitFor(() => expect(mocks.processCheckout).toHaveBeenCalled());
+      await waitFor(() => expect(mocks.printReceipt).toHaveBeenCalled());
+      expect(mocks.printReceipt.mock.calls[0][0].facts).toEqual([
+        { label: "cashier.guestDetails.name", value: "Aung" },
+        { label: "cashier.guestDetails.location", value: "12 Main St" },
+        { label: "cashier.guestDetails.time", value: "18:30" },
+        { label: "cashier.guestDetails.phone", value: "0912345" },
+      ]);
+    });
+
+    it("skips the details and still takes the payment", async () => {
+      await startBill();
+      fireEvent.click(screen.getByRole("checkbox", { name: "cashier.payment.printBillOnConfirm" }));
+      fireEvent.click(screen.getByRole("button", { name: "cashier.confirmPay" }));
+      fireEvent.click(screen.getByRole("button", { name: "cashier.guestDetails.skip" }));
+
+      await waitFor(() => expect(mocks.processCheckout).toHaveBeenCalled());
+      await waitFor(() => expect(mocks.printReceipt).toHaveBeenCalled());
+      expect(mocks.printReceipt.mock.calls[0][0]).not.toHaveProperty("facts");
+    });
+
+    it("does not ask when the guest eats at the table", async () => {
+      activeServiceTypeState = "TABLE";
+      selectedOrderState = order;
+      selectedOrderLinesState = [orderLine];
+      render(<MemoryRouter initialEntries={["/cashier?view=pay"]}><CashierPage /></MemoryRouter>);
+      await waitFor(() => expect(screen.getByRole("button", { name: "cashier.confirmPay" })).toBeEnabled());
+      fireEvent.click(screen.getByRole("button", { name: "cashier.confirmPay" }));
+
+      await waitFor(() => expect(mocks.checkoutTableSession).toHaveBeenCalled());
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
   });
 
@@ -991,6 +1284,117 @@ describe("CashierPage integration", () => {
     expect(mocks.updateOrderLine).not.toHaveBeenCalled();
   });
 
+  it("takes one off a row that gathers a sent line and a later one", async () => {
+    // After Send KDS the row shows the fired line plus what came after it. The
+    // minus must come off one line of the row, not write the row's total back
+    // into it, which left the quantity unable to move at all.
+    selectedOrderLinesState = [
+      { ...orderLine, id: "line-sent", quantity: "1.0000", status: "FIRED" },
+      { ...orderLine, id: "line-new", quantity: "2.0000", status: "PENDING" },
+    ];
+    render(
+      <MemoryRouter initialEntries={["/cashier?view=menu"]}>
+        <CashierPage />
+      </MemoryRouter>
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "cashier.orderPanel.decreaseQuantity" })
+    );
+
+    await waitFor(() =>
+      expect(mocks.updateOrderLine).toHaveBeenCalledExactlyOnceWith(
+        "order-1",
+        "line-new",
+        expect.objectContaining({ quantity: "1.0000" })
+      )
+    );
+  });
+
+  it("adds one per press to a row that gathers a sent line and a later one", async () => {
+    // One press adds one: the row's 3 is the fired line and the 2 after it, so
+    // the press goes on the pending line alone instead of the whole row again.
+    selectedOrderLinesState = [
+      { ...orderLine, id: "line-sent", quantity: "1.0000", status: "FIRED" },
+      { ...orderLine, id: "line-new", quantity: "2.0000", status: "PENDING" },
+    ];
+    render(
+      <MemoryRouter initialEntries={["/cashier?view=menu"]}>
+        <CashierPage />
+      </MemoryRouter>
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "cashier.orderPanel.increaseQuantity" })
+    );
+
+    await waitFor(() =>
+      expect(mocks.updateOrderLine).toHaveBeenCalledExactlyOnceWith(
+        "order-1",
+        "line-new",
+        expect.objectContaining({ quantity: "3.0000" })
+      )
+    );
+    expect(mocks.addProductToTableSession).not.toHaveBeenCalled();
+  });
+
+  it("sets a row to the quantity typed into it, instead of a tap per unit", async () => {
+    selectedOrderLinesState = [{ ...orderLine, status: "PENDING" }];
+    render(
+      <MemoryRouter initialEntries={["/cashier?view=menu"]}>
+        <CashierPage />
+      </MemoryRouter>
+    );
+
+    const quantity = screen.getByLabelText("cashier.orderPanel.lineQuantity");
+    fireEvent.focus(quantity);
+    fireEvent.change(quantity, { target: { value: "200" } });
+    fireEvent.keyDown(quantity, { key: "Enter" });
+
+    await waitFor(() =>
+      expect(mocks.updateOrderLine).toHaveBeenCalledExactlyOnceWith(
+        "order-1",
+        "line-1",
+        expect.objectContaining({ quantity: "200.0000" })
+      )
+    );
+  });
+
+  it("adds only the units typed on top of a sent row, as a line the kitchen gets", async () => {
+    selectedOrderLinesState = [
+      { ...orderLine, id: "line-sent", quantity: "1.0000", status: "FIRED" },
+    ];
+    mocks.addProductToTableSession.mockResolvedValue({
+      ...orderLine,
+      id: "line-new",
+      status: "PENDING",
+    });
+    render(
+      <MemoryRouter initialEntries={["/cashier?view=menu"]}>
+        <CashierPage />
+      </MemoryRouter>
+    );
+
+    const quantity = screen.getByLabelText("cashier.orderPanel.lineQuantity");
+    fireEvent.focus(quantity);
+    fireEvent.change(quantity, { target: { value: "200" } });
+    fireEvent.blur(quantity);
+
+    await waitFor(() =>
+      expect(mocks.addProductToTableSession).toHaveBeenCalledWith(
+        "session-1",
+        productState,
+        "variant-1",
+        199,
+        undefined,
+        [],
+        undefined,
+        undefined
+      )
+    );
+    expect(mocks.updateOrderLine).not.toHaveBeenCalled();
+  });
+
   it("merges rapid repeated product taps into the newly created line", async () => {
     selectedOrderLinesState = [];
     mocks.addProductToTableSession.mockResolvedValue({
@@ -1260,6 +1664,7 @@ describe("CashierPage integration", () => {
     render(<MemoryRouter initialEntries={["/cashier?view=pay"]}><CashierPage /></MemoryRouter>);
     await waitFor(() => expect(screen.getByRole("button", { name: "cashier.confirmPay" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "cashier.confirmPay" }));
+    fireEvent.click(screen.getByRole("button", { name: "cashier.guestDetails.skip" }));
 
     await waitFor(() => expect(mocks.settleOrder).toHaveBeenCalledWith("order-2", expect.objectContaining({
       payments: [expect.objectContaining({ paymentMethodId: "cash", amount: "8.4000" })],

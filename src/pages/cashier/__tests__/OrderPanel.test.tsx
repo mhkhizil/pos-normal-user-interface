@@ -2,9 +2,10 @@ import { createRef, type ComponentProps } from "react";
 import { fireEvent, render as mount, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { DiningTable, PaymentMethod, SalesOrder, SalesOrderLine, TableSession } from "@/core/domain/entities/Cashier";
+import { AdjustmentReason, DiningTable, PaymentMethod, SalesOrder, SalesOrderLine, TableSession } from "@/core/domain/entities/Cashier";
 import type { RunningPromotion } from "@/core/domain/entities/Promotion";
 import { groupOrderLines, OrderPanel } from "../OrderPanel";
+import type { BillBreakdown } from "@/lib/pos/billBreakdown";
 
 vi.mock("@/core/presentation/hooks/useWorkingHostesses", () => ({
   useWorkingHostesses: () => ({ hostesses: [], isLoading: false, error: null, loadedAt: null, load: vi.fn() }),
@@ -140,7 +141,7 @@ describe("OrderPanel", () => {
     expect(coffee).toHaveTextContent("@ 10.00");
     expect(
       within(coffee).getByLabelText("cashier.orderPanel.lineQuantity")
-    ).toHaveTextContent("2");
+    ).toHaveValue(2);
     expect(
       within(coffee).getByRole("button", {
         name: "cashier.orderPanel.removeItem",
@@ -258,7 +259,7 @@ describe("OrderPanel", () => {
     );
 
     expect(row("Cola")).toHaveTextContent("30.00");
-    expect(screen.getByLabelText("cashier.orderPanel.lineQuantity")).toHaveTextContent("3");
+    expect(screen.getByLabelText("cashier.orderPanel.lineQuantity")).toHaveValue(3);
     expect(screen.getByLabelText("cashier.orderPanel.kdsPending")).toHaveClass(
       "bg-emerald-500"
     );
@@ -337,7 +338,7 @@ describe("OrderPanel", () => {
     const coffee = row("Coffee (Large)");
     expect(coffee).toHaveTextContent("@ 10.00");
     expect(coffee).toHaveTextContent("20.00");
-    expect(within(coffee).getByLabelText("cashier.orderPanel.lineQuantity")).toHaveTextContent("2");
+    expect(within(coffee).getByLabelText("cashier.orderPanel.lineQuantity")).toHaveValue(2);
     for (const action of ["decreaseQuantity", "increaseQuantity", "editItem", "removeItem"]) {
       expect(within(coffee).getByRole("button", { name: `cashier.orderPanel.${action}` })).toBeEnabled();
     }
@@ -378,6 +379,87 @@ describe("OrderPanel", () => {
     for (const callback of [onIncreaseLineQuantity, onDecreaseLineQuantity, onRemoveLine]) {
       expect(callback).toHaveBeenCalledExactlyOnceWith(line);
     }
+  });
+
+  it("takes a quantity typed into the row instead of a tap per unit", () => {
+    const onSetLineQuantity = vi.fn();
+    render(
+      <OrderPanel
+        {...defaultProps}
+        selectedOrder={new SalesOrder({ ...paidOrder, status: "DRAFT" })}
+        selectedOrderLines={[
+          new SalesOrderLine({ ...line, productName: "Coffee", quantity: "2.0000" }),
+        ]}
+        onSetLineQuantity={onSetLineQuantity}
+      />
+    );
+
+    const quantity = within(row("Coffee")).getByLabelText(
+      "cashier.orderPanel.lineQuantity"
+    );
+    fireEvent.focus(quantity);
+    fireEvent.change(quantity, { target: { value: "200" } });
+    fireEvent.keyDown(quantity, { key: "Enter" });
+
+    expect(onSetLineQuantity).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: "line-1" }),
+      200
+    );
+  });
+
+  it("takes a typed quantity when the row is left, as a till without Enter would", () => {
+    const onSetLineQuantity = vi.fn();
+    render(
+      <OrderPanel
+        {...defaultProps}
+        selectedOrder={new SalesOrder({ ...paidOrder, status: "DRAFT" })}
+        selectedOrderLines={[
+          new SalesOrderLine({ ...line, productName: "Coffee", quantity: "2.0000" }),
+        ]}
+        onSetLineQuantity={onSetLineQuantity}
+      />
+    );
+
+    const quantity = within(row("Coffee")).getByLabelText(
+      "cashier.orderPanel.lineQuantity"
+    );
+    fireEvent.focus(quantity);
+    fireEvent.change(quantity, { target: { value: "30" } });
+    fireEvent.blur(quantity);
+
+    expect(onSetLineQuantity).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: "line-1" }),
+      30
+    );
+  });
+
+  it("leaves the row as it was when the quantity box is emptied or unchanged", () => {
+    const onSetLineQuantity = vi.fn();
+    render(
+      <OrderPanel
+        {...defaultProps}
+        selectedOrder={new SalesOrder({ ...paidOrder, status: "DRAFT" })}
+        selectedOrderLines={[
+          new SalesOrderLine({ ...line, productName: "Coffee", quantity: "2.0000" }),
+        ]}
+        onSetLineQuantity={onSetLineQuantity}
+      />
+    );
+
+    const quantity = within(row("Coffee")).getByLabelText(
+      "cashier.orderPanel.lineQuantity"
+    );
+    fireEvent.focus(quantity);
+    fireEvent.blur(quantity);
+    fireEvent.focus(quantity);
+    fireEvent.change(quantity, { target: { value: "" } });
+    fireEvent.blur(quantity);
+    fireEvent.focus(quantity);
+    fireEvent.change(quantity, { target: { value: "0" } });
+    fireEvent.blur(quantity);
+
+    expect(onSetLineQuantity).not.toHaveBeenCalled();
+    expect(quantity).toHaveValue(2);
   });
 
   it.each([{ isLoading: true }, { selectedOrder: paidOrder }])("keeps line actions disabled for %j", (overrides) => {
@@ -538,6 +620,35 @@ describe("OrderPanel", () => {
     fireEvent.click(options);
     expect(screen.getByLabelText("cashier.orderPanel.discount")).toBeInTheDocument();
     expect(screen.queryByText("cashier.billOptions.table")).not.toBeInTheDocument();
+  });
+
+  it("sets the bill discount from a percentage typed beside the amount", () => {
+    const onDiscountPercentChange = vi.fn();
+
+    render(
+      <OrderPanel
+        {...defaultProps}
+        selectedOrder={new SalesOrder({ ...paidOrder, status: "DRAFT" })}
+        discountAmount="0.0000"
+        discountPercent="10"
+        discountReasons={[new AdjustmentReason({ id: "reason-1", name: "Senior" })]}
+        onDiscountAmountChange={vi.fn()}
+        onDiscountPercentChange={onDiscountPercentChange}
+        onDiscountReasonChange={vi.fn()}
+        onRemoveDiscount={vi.fn()}
+        onTipAmountChange={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /cashier.billOptions.title/ }));
+    const percent = screen.getByLabelText("cashier.orderPanel.discountPercent");
+    expect(percent).toHaveValue("10");
+    expect(percent).toHaveAttribute("placeholder", "0");
+
+    fireEvent.change(percent, { target: { value: "15" } });
+    expect(onDiscountPercentChange).toHaveBeenCalledWith("15");
+    // The reason keeps a row of its own, so the rate can sit beside the amount.
+    expect(screen.getByLabelText("cashier.orderPanel.discountReason")).toBeInTheDocument();
   });
 
   it("starts the discount and tip boxes empty so typed amounts are not added after 0.0000", async () => {
@@ -871,5 +982,78 @@ describe("OrderPanel", () => {
     expect(screen.queryByLabelText("cashier.lineEdit.price")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("cashier.lineEdit.howMany")).not.toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "cashier.lineEdit.foc" })).toBeInTheDocument();
+  });
+
+  /** A bill priced the way the checkout pays it: items, service charge and tax. */
+  const breakdown: BillBreakdown = {
+    subtotal: 100,
+    priceChange: 0,
+    promotion: 0,
+    foc: 0,
+    itemDiscount: 0,
+    billDiscount: 0,
+    serviceCharge: 10,
+    tax: 11,
+    includedTax: 0,
+    tip: 0,
+    total: 121,
+  };
+
+  it("folds the bill's breakdown away to leave the menu its room", () => {
+    window.localStorage.clear();
+    mount(
+      <OrderPanel
+        {...defaultProps}
+        selectedOrder={new SalesOrder({ ...paidOrder, status: "DRAFT" })}
+        breakdown={breakdown}
+        total="121.0000"
+      />
+    );
+
+    // Open to begin with, so the bill reads in full above its total.
+    expect(screen.getByText("cashier.breakdown.subtotal")).toBeInTheDocument();
+    expect(screen.getByText("cashier.breakdown.serviceCharge")).toBeInTheDocument();
+    expect(screen.getByText("cashier.breakdown.tax")).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "cashier.orderPanel.hideBreakdown" })
+    );
+
+    // The rows fold away; the total and the actions keep their place.
+    expect(screen.queryByText("cashier.breakdown.subtotal")).not.toBeInTheDocument();
+    expect(screen.queryByText("cashier.breakdown.serviceCharge")).not.toBeInTheDocument();
+    expect(screen.queryByText("cashier.breakdown.tax")).not.toBeInTheDocument();
+    expect(screen.getByText("cashier.total")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "cashier.orderPanel.sendKds" })
+    ).toBeInTheDocument();
+    // The till remembers the choice, so it opens folded next time.
+    expect(window.localStorage.getItem("pos:show-bill-breakdown")).toBe("false");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "cashier.orderPanel.showBreakdown" })
+    );
+    expect(screen.getByText("cashier.breakdown.subtotal")).toBeInTheDocument();
+    expect(window.localStorage.getItem("pos:show-bill-breakdown")).toBe("true");
+    window.localStorage.clear();
+  });
+
+  it("opens folded when this till hid the breakdown before", () => {
+    window.localStorage.setItem("pos:show-bill-breakdown", "false");
+    mount(
+      <OrderPanel
+        {...defaultProps}
+        selectedOrder={new SalesOrder({ ...paidOrder, status: "DRAFT" })}
+        breakdown={breakdown}
+        total="121.0000"
+      />
+    );
+
+    expect(screen.queryByText("cashier.breakdown.subtotal")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "cashier.orderPanel.showBreakdown" })
+    ).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText("121.00")).toBeInTheDocument();
+    window.localStorage.clear();
   });
 });

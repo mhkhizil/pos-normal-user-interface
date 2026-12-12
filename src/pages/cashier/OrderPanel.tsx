@@ -44,6 +44,18 @@ import {
   withVariant,
 } from "@/lib/pos/orderListDisplay";
 
+/** Whether the bill's breakdown (subtotal, charges, tax) is open. Remembered per device. */
+const BREAKDOWN_KEY = "pos:show-bill-breakdown";
+
+const readShowBreakdown = () => {
+  try {
+    // Open until the cashier hides it, so a bill reads in full to begin with.
+    return window.localStorage.getItem(BREAKDOWN_KEY) !== "false";
+  } catch {
+    return true;
+  }
+};
+
 export type GroupedSalesOrderLine = SalesOrderLine & {
   groupedLines?: SalesOrderLine[];
   groupedLineIds?: string[];
@@ -121,6 +133,8 @@ interface OrderPanelProps {
   onManageTableOrders?: () => void;
   onIncreaseLineQuantity: (line: SalesOrderLine) => void;
   onDecreaseLineQuantity: (line: SalesOrderLine) => void;
+  /** Sets a row to a quantity typed into the bill, for orders too big to tap up. */
+  onSetLineQuantity?: (line: GroupedSalesOrderLine, quantity: number) => void;
   onRemoveLine: (line: SalesOrderLine) => void;
   /** Whether this bill charges tax and service charge, as on the pay screen. */
   chargeOptions?: {
@@ -145,6 +159,8 @@ interface OrderPanelProps {
   /** The name of a promotion already applied to a line, when it still exists. */
   promotionName?: (id: string | undefined) => string | undefined;
   discountAmount?: string;
+  /** A discount typed as a percentage, which the till turns into its amount. */
+  discountPercent?: string;
   discountReasonId?: string;
   discountReasons?: AdjustmentReason[];
   serviceCharge?: string;
@@ -154,6 +170,7 @@ interface OrderPanelProps {
   memberCardError?: string | null;
   isMemberCardLoading?: boolean;
   onDiscountAmountChange?: (value: string) => void;
+  onDiscountPercentChange?: (value: string) => void;
   onDiscountReasonChange?: (value: string) => void;
   onRemoveDiscount?: () => void;
   onTipAmountChange?: (value: string) => void;
@@ -221,6 +238,7 @@ export function OrderPanel({
   onManageTableOrders,
   onIncreaseLineQuantity,
   onDecreaseLineQuantity,
+  onSetLineQuantity,
   onRemoveLine,
   onEditLine,
   chargeOptions,
@@ -232,6 +250,7 @@ export function OrderPanel({
   promotionDiscounts = {},
   promotionName = () => undefined,
   discountAmount = "0.0000",
+  discountPercent = "",
   discountReasonId = "",
   discountReasons = [],
   serviceCharge = "0.0000",
@@ -241,6 +260,7 @@ export function OrderPanel({
   memberCardError,
   isMemberCardLoading = false,
   onDiscountAmountChange,
+  onDiscountPercentChange,
   onDiscountReasonChange,
   onRemoveDiscount,
   onTipAmountChange,
@@ -274,6 +294,11 @@ export function OrderPanel({
   const [confirmCancelOrder, setConfirmCancelOrder] = useState(false);
   // Rows stay compact like a bill; the price, options and actions open per row.
   const [openLines, setOpenLines] = useState<Record<string, boolean>>({});
+  /** The quantity being typed into a bill row, until Enter or leaving the box. */
+  const [quantityDraft, setQuantityDraft] = useState<{
+    lineId: string;
+    value: string;
+  } | null>(null);
   const [billOptions, setBillOptions] = useState<{
     orderId: string | undefined;
   } | null>(null);
@@ -282,6 +307,8 @@ export function OrderPanel({
     lineId: string;
     promo?: string;
   } | null>(null);
+  /** Whether the rows between the subtotal and the total are open. */
+  const [showBreakdown, setShowBreakdown] = useState(readShowBreakdown);
   const groupedOrderLines = useMemo(
     () => groupOrderLines(selectedOrderLines, isFeeLine),
     [isFeeLine, selectedOrderLines]
@@ -295,6 +322,20 @@ export function OrderPanel({
     : Boolean(paymentMethodId) && Number(paymentAmount) > 0;
   /** The savings the server already credited, so they are inside the total. */
   const promotionDiscount = appliedPromotionDiscount(selectedOrderLines);
+
+  /**
+   * The breakdown takes the room the menu needs on a short till screen, so it
+   * folds away; the total stays in view and the rows come back with one tap.
+   */
+  const toggleBreakdown = () => {
+    const next = !showBreakdown;
+    setShowBreakdown(next);
+    try {
+      window.localStorage.setItem(BREAKDOWN_KEY, String(next));
+    } catch {
+      // Storage can be blocked; the choice then lasts until reload.
+    }
+  };
 
   useEffect(() => {
     if (!hasActiveOrder) setConfirmCancelOrder(false);
@@ -608,6 +649,19 @@ export function OrderPanel({
                   : lineName;
                 const isLocked = isLoading || isSettledOrder;
                 const lineOpen = openLines[line.id] === true;
+                // A quantity is typed straight into the bill, so a big order needs
+                // no tap per unit. Enter or leaving the box applies it; a box left
+                // empty, or one holding what the row already shows, changes nothing.
+                const quantityEditing = quantityDraft?.lineId === line.id;
+                const commitQuantity = () => {
+                  if (!quantityEditing) return;
+                  const typed = Number(quantityDraft.value);
+                  setQuantityDraft(null);
+                  if (!Number.isFinite(typed) || typed <= 0) return;
+                  const next = Math.round(typed);
+                  if (next < 1 || next === quantity) return;
+                  onSetLineQuantity?.(line, next);
+                };
                 return (
                   <div key={line.id} role="group" aria-label={shownName} className="bg-white px-2 py-1.5">
                     <button
@@ -701,14 +755,39 @@ export function OrderPanel({
                         >
                           <SeatingIcon name="minus" className="h-4 w-4" />
                         </button>
-                        <span
-                          className="min-w-[2.5ch] text-center text-sm font-semibold tabular-nums"
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={1}
+                          step={1}
+                          className="h-8 w-14 rounded-md border border-slate-300 bg-white px-1 text-center text-sm font-semibold tabular-nums text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200 disabled:opacity-50 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                          title={t("cashier.orderPanel.typeQuantity")}
                           aria-label={t("cashier.orderPanel.lineQuantity", {
                             count: quantityLabel,
                           })}
-                        >
-                          {quantityLabel}
-                        </span>
+                          value={quantityEditing ? quantityDraft.value : quantityLabel}
+                          disabled={isLocked || !onSetLineQuantity}
+                          onFocus={(event) => {
+                            setQuantityDraft({ lineId: line.id, value: quantityLabel });
+                            // Typing replaces the old number instead of adding to it.
+                            event.currentTarget.select();
+                          }}
+                          onChange={(event) =>
+                            setQuantityDraft({
+                              lineId: line.id,
+                              value: event.target.value,
+                            })
+                          }
+                          onBlur={commitQuantity}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              event.preventDefault();
+                              commitQuantity();
+                            } else if (event.key === "Escape") {
+                              setQuantityDraft(null);
+                            }
+                          }}
+                        />
                         <button
                           type="button"
                           className={lineIconButton}
@@ -792,13 +871,36 @@ export function OrderPanel({
 
       {hasActiveOrder ? (
         <div className="max-h-[48%] shrink-0 space-y-2 overflow-y-auto border-t border-slate-200 pt-3">
-          {breakdown ? (
-            <BillBreakdownRows breakdown={breakdown} />
-          ) : promotionDiscount > 0 ? (
-            <p className="flex items-center justify-between text-sm text-emerald-700">
-              <span>{t("cashier.orderPanel.promotionDiscount")}</span>
-              <span className="tabular-nums">−{formatPosMoney(promotionDiscount)}</span>
-            </p>
+          {breakdown || promotionDiscount > 0 ? (
+            <button
+              type="button"
+              aria-expanded={showBreakdown}
+              onClick={toggleBreakdown}
+              className="flex min-h-8 w-full items-center justify-between gap-2 rounded-md px-1 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            >
+              {t(
+                showBreakdown
+                  ? "cashier.orderPanel.hideBreakdown"
+                  : "cashier.orderPanel.showBreakdown"
+              )}
+              <SeatingIcon
+                name="chevron"
+                className={[
+                  "h-4 w-4 shrink-0 transition-transform",
+                  showBreakdown ? "rotate-180" : "",
+                ].join(" ")}
+              />
+            </button>
+          ) : null}
+          {showBreakdown ? (
+            breakdown ? (
+              <BillBreakdownRows breakdown={breakdown} />
+            ) : promotionDiscount > 0 ? (
+              <p className="flex items-center justify-between text-sm text-emerald-700">
+                <span>{t("cashier.orderPanel.promotionDiscount")}</span>
+                <span className="tabular-nums">−{formatPosMoney(promotionDiscount)}</span>
+              </p>
+            ) : null
           ) : null}
           <div className="flex items-center justify-between font-semibold">
             <span>{t("cashier.total")}</span>
@@ -882,80 +984,48 @@ export function OrderPanel({
               {t("cashier.payment.printBillOnConfirm")}
             </label>
           ) : null}
-          {!canTakePayment ? (
-            <p className="rounded-lg border border-slate-200 bg-slate-50 p-2 text-center text-xs text-slate-600">
-              {t("cashier.orderPanel.paymentAtCashier")}
-            </p>
-          ) : (
-          <Button
-            fullWidth
-            disabled={
-              isSettledOrder ||
-              checkoutBlocked ||
-              !selectedOrderLines.length ||
-              isLoading ||
-              requiresTableAssignment ||
-              (isPayView && !checkoutReady)
-            }
-            title={
-              requiresTableAssignment
-                ? t("cashier.orderPanel.assignTableToContinue")
+          <div
+            className={
+              onCancelOrder && !confirmCancelOrder
+                ? "grid grid-cols-2 items-stretch gap-2"
                 : undefined
             }
-            isLoading={isLoading}
-            onClick={() => {
-              if (!isPayView && onOpenPay) {
-                onOpenPay();
-                return;
-              }
-              onCheckout();
-            }}
           >
-            {isPayView ? t("cashier.confirmPay") : t("cashier.payNow")}
-          </Button>
-          )}
-          {isPayView && onPrintFinance ? (
-            <Button
-              fullWidth
-              className="!border-emerald-600 !bg-emerald-600 !text-white hover:!border-emerald-700 hover:!bg-emerald-700"
-              disabled={isLoading || checkoutBlocked}
-              onClick={onPrintFinance}
-            >
-              {t("cashier.printFinance")}
-            </Button>
-          ) : null}
-          {onCancelOrder ? (
-            confirmCancelOrder ? (
-              <div className="space-y-2 rounded-lg border border-rose-200 bg-rose-50 p-2">
-                <p className="text-xs text-rose-900">
-                  {selectedTable
-                    ? t("cashier.orderPanel.cancelOrderConfirmTable")
-                    : t("cashier.orderPanel.cancelOrderConfirm")}
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={isLoading}
-                    onClick={() => setConfirmCancelOrder(false)}
-                  >
-                    {t("cashier.orderPanel.keepOrder")}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="destructive"
-                    disabled={isLoading}
-                    isLoading={isLoading}
-                    onClick={() => {
-                      setConfirmCancelOrder(false);
-                      onCancelOrder();
-                    }}
-                  >
-                    {t("cashier.orderPanel.confirmCancelOrder")}
-                  </Button>
-                </div>
-              </div>
+            {!canTakePayment ? (
+              <p className="flex h-full items-center justify-center rounded-lg border border-slate-200 bg-slate-50 p-2 text-center text-xs text-slate-600">
+                {t("cashier.orderPanel.paymentAtCashier")}
+              </p>
             ) : (
+              <Button
+                fullWidth
+                variant="secondary"
+                className="!border-blue-500 !bg-blue-500 !text-white shadow-sm hover:!border-blue-600 hover:!bg-blue-600 active:!bg-blue-700"
+                disabled={
+                  isSettledOrder ||
+                  checkoutBlocked ||
+                  !selectedOrderLines.length ||
+                  isLoading ||
+                  requiresTableAssignment ||
+                  (isPayView && !checkoutReady)
+                }
+                title={
+                  requiresTableAssignment
+                    ? t("cashier.orderPanel.assignTableToContinue")
+                    : undefined
+                }
+                isLoading={isLoading}
+                onClick={() => {
+                  if (!isPayView && onOpenPay) {
+                    onOpenPay();
+                    return;
+                  }
+                  onCheckout();
+                }}
+              >
+                {isPayView ? t("cashier.confirmPay") : t("cashier.payNow")}
+              </Button>
+            )}
+            {onCancelOrder && !confirmCancelOrder ? (
               <Button
                 fullWidth
                 variant="destructive"
@@ -968,7 +1038,48 @@ export function OrderPanel({
               >
                 {t("cashier.orderPanel.cancelOrder")}
               </Button>
-            )
+            ) : null}
+          </div>
+          {onCancelOrder && confirmCancelOrder ? (
+            <div className="space-y-2 rounded-lg border border-rose-200 bg-rose-50 p-2">
+              <p className="text-xs text-rose-900">
+                {selectedTable
+                  ? t("cashier.orderPanel.cancelOrderConfirmTable")
+                  : t("cashier.orderPanel.cancelOrderConfirm")}
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={isLoading}
+                  onClick={() => setConfirmCancelOrder(false)}
+                >
+                  {t("cashier.orderPanel.keepOrder")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  disabled={isLoading}
+                  isLoading={isLoading}
+                  onClick={() => {
+                    setConfirmCancelOrder(false);
+                    onCancelOrder();
+                  }}
+                >
+                  {t("cashier.orderPanel.confirmCancelOrder")}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+          {isPayView && onPrintFinance ? (
+            <Button
+              fullWidth
+              className="!border-emerald-600 !bg-emerald-600 !text-white hover:!border-emerald-700 hover:!bg-emerald-700"
+              disabled={isLoading || checkoutBlocked}
+              onClick={onPrintFinance}
+            >
+              {t("cashier.printFinance")}
+            </Button>
           ) : null}
         </div>
       ) : (
@@ -1036,6 +1147,7 @@ export function OrderPanel({
               ) : null}
               <OrderAdjustments
                 discountAmount={discountAmount}
+                discountPercent={discountPercent}
                 discountReasonId={discountReasonId}
                 discountReasons={discountReasons}
                 serviceCharge={serviceCharge}
@@ -1046,6 +1158,7 @@ export function OrderPanel({
                 isMemberCardLoading={isMemberCardLoading}
                 disabled={isLoading || isSettledOrder}
                 onDiscountAmountChange={onDiscountAmountChange}
+                onDiscountPercentChange={onDiscountPercentChange}
                 onDiscountReasonChange={onDiscountReasonChange || (() => undefined)}
                 onRemoveDiscount={onRemoveDiscount || (() => undefined)}
                 onTipAmountChange={onTipAmountChange}

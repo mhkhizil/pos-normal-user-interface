@@ -57,6 +57,12 @@ export interface PrintParty {
   serviceType?: string;
   tableOrRoom?: string;
   pickupCode?: string;
+  /**
+   * When the bill was paid, as an instant (an ISO 8601 timestamp or `Date`).
+   * The slip writes it in the till's own timezone. Never pass a locale-formatted
+   * date: "06/12/2026" is read back as 12 June on a device that writes the day
+   * first, which prints the wrong date even though the till's clock is right.
+   */
   paidAt?: string;
   rounding?: string;
   startTime?: string;

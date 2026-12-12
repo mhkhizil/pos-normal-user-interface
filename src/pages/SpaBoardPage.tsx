@@ -8,6 +8,7 @@ import { usePrinterConnection } from "@/core/presentation/hooks/usePrinterConnec
 import { useDateFormatter } from "@/lib/i18n/formatters";
 import {
   lineDisplayName,
+  linePrintName,
   variantOptionsName,
   withVariant,
 } from "@/lib/pos/orderListDisplay";
@@ -61,6 +62,7 @@ import {
   estimateCardCharge,
 } from "@/lib/spa/payment";
 import { lineFocDiscount, withOrderTipOnFirstPayment } from "@/lib/pos/checkoutAdjustments";
+import { discountAmountForPercent } from "@/lib/pos/discountPercent";
 import { freeTimeFor } from "@/lib/spa/freeTime";
 import type { RentalChoice } from "@/lib/spa/freeTime";
 import {
@@ -103,6 +105,7 @@ import { ProductMenu } from "./cashier/ProductMenu";
 import { ExtraFeeDialog } from "./cashier/ExtraFeeDialog";
 import { PaymentView } from "./cashier/PaymentView";
 import { BillOptionsDialog } from "./cashier/BillOptionsDialog";
+import { FocBillDialog } from "./cashier/FocBillDialog";
 import { OrderAdjustments } from "./cashier/OrderAdjustments";
 import { CardTapDialog } from "./spa/CardTapDialog";
 import { SpaBillPanel } from "./spa/SpaBillPanel";
@@ -236,6 +239,7 @@ export function SpaBoardPage({ kind = "spa" }: { kind?: RoomKind }) {
     deleteOrderLine,
     settleOrder,
     fetchOrderBill,
+    compOrderLine,
   } = useSalesOrderManagement();
   const { lookupCard, getWallet } = useGuestWalletManagement();
   const { user } = useAuth();
@@ -270,6 +274,11 @@ export function SpaBoardPage({ kind = "spa" }: { kind?: RoomKind }) {
   const [manualTimes, setManualTimes] = useState<ManualTimes>({ inAt: "", outAt: "" });
   // Bill & table for a room: the same bill-level choices the cashier takes.
   const [billDiscount, setBillDiscount] = useState("0.0000");
+  /**
+   * The rate the cashier last typed, if any. The bill endpoints take money, so
+   * this only drives `billDiscount`: a typed amount leaves no rate behind.
+   */
+  const [billDiscountPercent, setBillDiscountPercent] = useState("");
   const [billDiscountReasonId, setBillDiscountReasonId] = useState("");
   const [billOptionsOpen, setBillOptionsOpen] = useState(false);
   const [splitCash, setSplitCash] = useState(false);
@@ -304,6 +313,9 @@ export function SpaBoardPage({ kind = "spa" }: { kind?: RoomKind }) {
   const [showFoc, setShowFoc] = useState(false);
   const [focReason, setFocReason] = useState("");
   const [isGivingFoc, setIsGivingFoc] = useState(false);
+  // The whole bill on the house: its reason box, and the comp in flight.
+  const [showFocBill, setShowFocBill] = useState(false);
+  const [isCompingBill, setIsCompingBill] = useState(false);
   const [rentalVariantId, setRentalVariantId] = useState("");
   // KTV: a party can buy more than one rate (2 h hourly + one 30 min block), so each
   // rate keeps its own count instead of one count shared by the picked rate.
@@ -476,6 +488,13 @@ export function SpaBoardPage({ kind = "spa" }: { kind?: RoomKind }) {
     ? Number(serverBill.grandTotal) + timeNotOnLines
     : Number(quote?.amountDue || quote?.runningTotal || 0);
   const endBillTotal = endBillDue + tipValue;
+  /**
+   * What a typed percentage comes off: the room's items and time before any
+   * discount, as the server prices them.
+   */
+  const billDiscountBase = serverBill
+    ? Number(serverBill.subtotal) + timeNotOnLines
+    : endBillDue;
   const endBreakdown = endBillOrderId
     ? billBreakdown({
         lines: chargedLines,
@@ -513,6 +532,16 @@ export function SpaBoardPage({ kind = "spa" }: { kind?: RoomKind }) {
     for (const item of spaPackages) names[item.variantId] = item.name;
     return names;
   }, [products, room, spaPackages, tr, variantsByProductId]);
+  /** How many variants each product the till has loaded is sold in, by variant. */
+  const variantCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const product of products) {
+      const variants = variantsByProductId[product.id];
+      if (!variants) continue;
+      for (const variant of variants) counts[variant.id] = variants.length;
+    }
+    return counts;
+  }, [products, variantsByProductId]);
   const pendingByProduct = useMemo(
     () =>
       pending.reduce<Record<string, number>>((counts, item) => {
@@ -595,7 +624,9 @@ export function SpaBoardPage({ kind = "spa" }: { kind?: RoomKind }) {
       const { line } = group.rows[0];
       const printed = name(
         line,
-        lineDisplayName(line) || line.productName || itemNames[line.variantId] || tr("item")
+        linePrintName(line, isFeeLine(line), variantCounts[line.variantId]) ||
+          itemNames[line.variantId] ||
+          tr("item")
       );
       if (group.rows.length > 1) return mergedRoomTimeLine(group, printed);
       const modifiers = printedExtras(line, withOrderedBy);
@@ -1712,7 +1743,9 @@ export function SpaBoardPage({ kind = "spa" }: { kind?: RoomKind }) {
           cashier: cashierLabel(final.cashier, user),
           serviceType: kind === "ktv" ? "KTV" : "SPA",
           tableOrRoom: final.roomNumber || room?.roomNumber,
-          paidAt: new Date().toLocaleString(),
+          // The slip's "Date" is an instant the till reads back in its own
+          // timezone; a locale-formatted date re-reads as the wrong day.
+          paidAt: new Date().toISOString(),
           startTime: formatDateTime(session.openedAt),
           endTime: formatDateTime(final.asOf || new Date().toISOString()),
           startTimeLabel: t("receipt.startTime"),
@@ -2069,6 +2102,62 @@ export function SpaBoardPage({ kind = "spa" }: { kind?: RoomKind }) {
   };
 
   /**
+   * The FOC bill the guest keeps: the items at their own prices, the reason the
+   * house gave them away, and what that came to, against a total of 0. It is
+   * printed from the bill as it stood before the comp, because a comped bill
+   * prices at nothing.
+   */
+  const printFocBill = async (
+    slip: { lines: SalesOrderLine[]; totals: ReceiptTotals },
+    reasonName: string,
+    givenAway: number,
+    endAt: string
+  ) => {
+    if (!session) return;
+    try {
+      const ladySplit = ladyChargesOf(slip.lines);
+      // Clock time the close has not written yet was still owed, so it is inside
+      // the amount the house is paying for.
+      const items = Math.max(
+        0,
+        Number(slip.totals.subtotal || 0) + timeNotOnLines - ladySplit.ladyCharge
+      );
+      await printer.printReceipt({
+        title: tr("focBillSlipTitle"),
+        place: "CHECKOUT",
+        area: kind === "ktv" ? "KTV" : "SPA",
+        showLogo: true,
+        showPrices: true,
+        receiptId: quote?.orderNumber || undefined,
+        cashier: cashierLabel(user),
+        serviceType: kind === "ktv" ? "KTV" : "SPA",
+        tableOrRoom: room?.roomNumber || quote?.roomNumber,
+        paidAt: new Date().toISOString(),
+        startTime: formatDateTime(session.openedAt),
+        endTime: formatDateTime(endAt),
+        startTimeLabel: t("receipt.startTime"),
+        endTimeLabel: t("receipt.endTime"),
+        facts: [{ label: tr("focBillReason"), value: reasonName || tr("focBill") }],
+        lines: receiptLines(ladySplit.items, false),
+        ...(slip.totals.discount ? { discount: slip.totals.discount } : {}),
+        ...(slip.totals.tax ? { tax: slip.totals.tax } : {}),
+        ...(slip.totals.serviceCharge ? { serviceCharge: slip.totals.serviceCharge } : {}),
+        subtotal: items.toFixed(4),
+        // The money rows above less this row are the 0 the guest owes.
+        amounts: [
+          ...ladyChargeRow(ladySplit),
+          ...(givenAway > 0
+            ? [{ label: tr("focBillGivenAway"), amount: (-givenAway).toFixed(4) }]
+            : []),
+        ],
+        total: "0.0000",
+      });
+    } catch (printError) {
+      toast.error(printError instanceof Error ? printError.message : t("receipt.printFailed"));
+    }
+  };
+
+  /**
    * One row per method the guest paid with, so a bill split between a wallet and
    * cash reads "KBZ pay 100,000" then "Cash 20,000" instead of one joined line.
    */
@@ -2095,7 +2184,7 @@ export function SpaBoardPage({ kind = "spa" }: { kind?: RoomKind }) {
         cashier: cashierLabel(user),
         serviceType: kind === "ktv" ? "KTV" : "SPA",
         tableOrRoom: room?.roomNumber || quote?.roomNumber,
-        paidAt: new Date().toLocaleString(),
+        paidAt: new Date().toISOString(),
         startTime: formatDateTime(session.openedAt),
         endTime: formatDateTime(endAt),
         startTimeLabel: t("receipt.startTime"),
@@ -2473,6 +2562,59 @@ export function SpaBoardPage({ kind = "spa" }: { kind?: RoomKind }) {
     } finally {
       await finishPaid({ card: usesCard });
       setIsPaying(false);
+    }
+  };
+
+  /**
+   * Gives the whole bill away. Every chargeable line is comped under the reason —
+   * a comped line still counts in the FOC report, where a plain 100% discount does
+   * not — and the room is closed after them: with nothing left to pay the close
+   * completes the order and frees the room, exactly as paying it would. No payment
+   * follows, so the till prints the FOC bill and goes back to the board.
+   */
+  const handleFocBill = async (compReasonId: string) => {
+    // Only a bill paid at the end can be given away, and only while it is open.
+    if (!endBillOrderId || !session?.salesOrderId || billClosed || isCompingBill) return;
+    setShowFocBill(false);
+    if (timesBackwards) {
+      setActionError(tr("errors.manualTimes"));
+      return;
+    }
+    const orderId = session.salesOrderId;
+    const reasonName =
+      discountReasons.find((reason) => reason.id === compReasonId)?.name || "";
+    // What the guest is let off, as the bill stood before anything was comped.
+    const givenAway = endBillDue;
+    setActionError(null);
+    setIsCompingBill(true);
+    try {
+      const result = await fetchOrderLines(orderId, { page: 1, limit: 200 });
+      const chargeable = result.lines.filter(
+        (line) =>
+          !line.voidedAt &&
+          !["VOIDED", "COMPED"].includes(String(line.status || "").toUpperCase())
+      );
+      if (!chargeable.length) throw new Error(tr("errors.focBill"));
+      // The slip's money rows are read while the bill still has them: once the
+      // lines are comped the bill prices at nothing and cannot say what was given.
+      const slip = {
+        lines: result.lines,
+        totals: receiptTotals(serverBill, result.lines, showTax),
+      };
+      for (const line of chargeable) {
+        await compOrderLine(orderId, line.id, { compReasonId });
+      }
+      const closed = await closeSession(session.id, manualClose());
+      const endAt = closed.asOf || session.closedAt || new Date().toISOString();
+      await printFocBill(slip, reasonName, givenAway, endAt);
+      writeResume(kind, null);
+      await finishPaid();
+      backToBoard();
+      setNotice(tr("focBillDone"));
+    } catch (caught) {
+      setActionError(caught instanceof Error ? caught.message : tr("errors.focBill"));
+    } finally {
+      setIsCompingBill(false);
     }
   };
 
@@ -3104,18 +3246,36 @@ export function SpaBoardPage({ kind = "spa" }: { kind?: RoomKind }) {
                 ) : (
                   <span />
                 )}
-                <div className="flex items-end gap-2">
+                <div className="flex flex-wrap items-end justify-end gap-2">
+                  {kind === "ktv" && !billClosed ? (
+                    // KTV's FOC bill, which ends the bill the way Pay does. It needs
+                    // the room open: the close that follows the comp is what
+                    // completes a bill with nothing left to pay.
+                    <Button
+                      variant="secondary"
+                      className="min-w-0 px-3 leading-tight"
+                      disabled={isPaying || isCompingBill}
+                      isLoading={isCompingBill}
+                      onClick={() => {
+                        setActionError(null);
+                        void fetchDiscountReasons().catch(() => undefined);
+                        setShowFocBill(true);
+                      }}
+                    >
+                      {tr("focBill")}
+                    </Button>
+                  ) : null}
                   <Button
                     variant="secondary"
                     className="min-w-0 px-3 leading-tight"
-                    disabled={isPaying}
+                    disabled={isPaying || isCompingBill}
                     onClick={() => void printCheckBill()}
                   >
                     {tr("printBill")}
                   </Button>
                   <Button
                     isLoading={isPaying}
-                    disabled={billOptions.isLoading || Boolean(billOptions.error)}
+                    disabled={isCompingBill || billOptions.isLoading || Boolean(billOptions.error)}
                     onClick={() => void handleEndBillPay()}
                   >
                     {billClosed ? tr("retryPay") : tr("confirmPay")}
@@ -3257,6 +3417,7 @@ export function SpaBoardPage({ kind = "spa" }: { kind?: RoomKind }) {
               </fieldset>
               <OrderAdjustments
                 discountAmount={billDiscount}
+                discountPercent={billDiscountPercent}
                 discountReasonId={billDiscountReasonId}
                 discountReasons={discountReasons}
                 serviceCharge={String(
@@ -3265,11 +3426,18 @@ export function SpaBoardPage({ kind = "spa" }: { kind?: RoomKind }) {
                 tipAmount={tip}
                 disabled={isPaying || billOptions.isLoading || billClosed}
                 onDiscountAmountChange={(value) => {
+                  setBillDiscountPercent("");
                   setBillDiscount(value);
+                  resetSplit();
+                }}
+                onDiscountPercentChange={(value) => {
+                  setBillDiscountPercent(value);
+                  setBillDiscount(discountAmountForPercent(value, billDiscountBase));
                   resetSplit();
                 }}
                 onDiscountReasonChange={setBillDiscountReasonId}
                 onRemoveDiscount={() => {
+                  setBillDiscountPercent("");
                   setBillDiscount("0.0000");
                   setBillDiscountReasonId("");
                   resetSplit();
@@ -3530,6 +3698,18 @@ export function SpaBoardPage({ kind = "spa" }: { kind?: RoomKind }) {
             </p>
           )}
         </CardTapDialog>
+      ) : null}
+
+      {showFocBill && session?.salesOrderId && !billClosed ? (
+        <FocBillDialog
+          amount={endBillDue.toFixed(4)}
+          room={room?.roomNumber || ""}
+          reasons={discountReasons}
+          tr={tr}
+          isBusy={isCompingBill}
+          onConfirm={(compReasonId) => void handleFocBill(compReasonId)}
+          onClose={() => setShowFocBill(false)}
+        />
       ) : null}
 
       {showFoc && session ? (

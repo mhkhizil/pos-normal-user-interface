@@ -234,6 +234,22 @@ describe("a KTV bill", () => {
     expect(text).toMatch(/Snow 3 × 20,000[\s\S]*Yuki 2 × 20,000[\s\S]*TOTAL\s+104,400/);
   });
 
+  it("dates the bill by the instant it was paid, in the till's own time", () => {
+    // 6 December, late evening. A device that writes the day first would read its
+    // own "06/12/2026" back as 12 June, so the payment is stamped as an instant
+    // and the slip writes it in the till's own timezone.
+    const paidAt = new Date(2026, 11, 6, 23, 49).toISOString();
+    const text = buildSaleReceiptLines({
+      title: "Receipt",
+      serviceType: "KTV",
+      tableOrRoom: "K3",
+      paidAt,
+      lines: [],
+      total: "0",
+    }).join("\n");
+    expect(text).toMatch(/Date\s+06 Dec 2026 23:49/);
+  });
+
   it("still calls a spa room a room", () => {
     const text = buildSaleReceiptLines({
       title: "Receipt",

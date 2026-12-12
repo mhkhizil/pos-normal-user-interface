@@ -27,11 +27,17 @@ const till = (over: Partial<CurrentShift> = {}): CurrentShift => ({
   shift: null,
   dueAt: null,
   overdue: false,
+  lastClosedAt: null,
   ...over,
 });
 
 const renderModal = (props: Partial<Parameters<typeof PosWorkspaceSetupModal>[0]> = {}) => {
-  const handlers = { onOpenSession: vi.fn(), onShiftClosed: vi.fn(), onContinue: vi.fn() };
+  const handlers = {
+    onOpenSession: vi.fn(),
+    onReplaceEmptyShift: vi.fn(),
+    onShiftClosed: vi.fn(),
+    onContinue: vi.fn(),
+  };
   render(
     <PosWorkspaceSetupModal
       open
@@ -42,6 +48,7 @@ const renderModal = (props: Partial<Parameters<typeof PosWorkspaceSetupModal>[0]
       activePosSessionId=""
       isLoading={false}
       currentShift={till()}
+      recentCloseAt={null}
       onLocationChange={vi.fn()}
       onRegisterChange={vi.fn()}
       {...handlers}
@@ -67,6 +74,7 @@ describe("PosWorkspaceSetupModal shifts", () => {
           openingCashFloat: 30000,
           cashierId: "user-9",
           cashierName: "Ma Aye",
+          isEmpty: false,
         },
       }),
     });
@@ -75,6 +83,38 @@ describe("PosWorkspaceSetupModal shifts", () => {
     expect(screen.getByText("shift.openButton").closest("button")).toBeDisabled();
     fireEvent.click(screen.getByText("shift.closeTheirs"));
     expect(screen.getByRole("dialog", { name: "shift.endShift" })).toBeInTheDocument();
+  });
+
+  it("closes someone else's empty shift and starts yours with one tap", () => {
+    const { onReplaceEmptyShift } = renderModal({
+      currentShift: till({
+        shift: {
+          id: "shift-9",
+          openedAt: "2026-12-07T16:39:00Z",
+          openingCashFloat: 0,
+          cashierId: "user-9",
+          cashierName: "Zin Ko Ko Htet",
+          isEmpty: true,
+        },
+      }),
+    });
+
+    expect(screen.queryByText("shift.closeTheirs")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("shift.replaceEmpty"));
+    expect(onReplaceEmptyShift).toHaveBeenCalledWith("shift-9");
+    expect(screen.queryByRole("dialog", { name: "shift.endShift" })).not.toBeInTheDocument();
+  });
+
+  it("says when the device's shift was just closed, and still lets you open one", () => {
+    const { onOpenSession } = renderModal({
+      currentShift: till({ lastClosedAt: "2026-12-07T16:34:00Z" }),
+      recentCloseAt: "2026-12-07T16:34:00Z",
+    });
+
+    expect(screen.getByText("shift.closedAt")).toBeInTheDocument();
+    expect(screen.queryByText("shift.openHint")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("shift.openButton"));
+    expect(onOpenSession).toHaveBeenCalled();
   });
 
   it("stops a daily shift whose day is over until the day is closed", () => {

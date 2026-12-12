@@ -10,6 +10,16 @@ export function dayStatus(dueAt: string | null, now: number): "none" | "ok" | "e
   return left <= HOUR ? "ending" : "ok";
 }
 
+/** Signing in this soon after a shift closed does not open a new one by itself. */
+export const RECENT_CLOSE_HOURS = 4;
+
+/** The device's last shift closed so recently that a sign-in is likely not the start of selling. */
+export function closedRecently(lastClosedAt: string | null | undefined, now: number): boolean {
+  if (!lastClosedAt) return false;
+  const closed = new Date(lastClosedAt).getTime();
+  return Number.isFinite(closed) && now - closed < RECENT_CLOSE_HOURS * HOUR;
+}
+
 /**
  * The shift this cashier may sell on: on a per-login device only their own, on a
  * daily one whoever's is open. Empty when there is none.

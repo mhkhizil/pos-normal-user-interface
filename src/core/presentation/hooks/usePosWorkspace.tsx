@@ -18,7 +18,7 @@ import {
   markPosWorkspaceBootstrapped,
   shouldBootstrapPosWorkspace,
 } from "@/lib/pos/posWorkspace";
-import { usableShiftId } from "@/lib/pos/shiftDay";
+import { closedRecently, usableShiftId } from "@/lib/pos/shiftDay";
 
 interface CashierContext {
   tenantId: string;
@@ -69,6 +69,7 @@ export function PosWorkspaceProvider({ children }: { children: ReactNode }) {
   const [posRegisters, setPosRegisters] = useState<PosRegister[]>([]);
   const [, setPosSessions] = useState<PosSession[]>([]);
   const [currentShift, setCurrentShift] = useState<CurrentShift | null>(null);
+  const [recentCloseAt, setRecentCloseAt] = useState<string | null>(null);
   const [posSessionScopeKey, setPosSessionScopeKey] = useState("");
   const [isPosSessionLoading, setIsPosSessionLoading] = useState(false);
   const [isSetupModalOpen, setIsSetupModalOpen] = useState(false);
@@ -168,6 +169,9 @@ export function PosWorkspaceProvider({ children }: { children: ReactNode }) {
         const usable = usableShiftId(current, cashierId);
 
         setCurrentShift(current);
+        setRecentCloseAt(
+          closedRecently(current.lastClosedAt, Date.now()) ? current.lastClosedAt : null
+        );
         setActivePosRegisterId(register.id);
         setActivePosSessionId(usable);
         setPosSessionScopeKey(scopeKey);
@@ -176,6 +180,7 @@ export function PosWorkspaceProvider({ children }: { children: ReactNode }) {
           posRegisterId: register.id,
           posSessionId: usable,
           tillFree: !current.shift,
+          lastClosedAt: current.lastClosedAt,
         };
       } finally {
         setIsPosSessionLoading(false);
@@ -247,8 +252,14 @@ export function PosWorkspaceProvider({ children }: { children: ReactNode }) {
         });
 
         // Logging in opens your shift when the till is free, so every sale is
-        // put to the person who made it.
-        if (!result.posSessionId && "tillFree" in result && result.tillFree) {
+        // put to the person who made it - but not straight after a shift closed,
+        // which would leave an empty shift open overnight.
+        if (
+          !result.posSessionId &&
+          "tillFree" in result &&
+          result.tillFree &&
+          !closedRecently(result.lastClosedAt, Date.now())
+        ) {
           await shiftApi().open({
             tenantId,
             registerId: result.posRegisterId,
@@ -351,6 +362,20 @@ export function PosWorkspaceProvider({ children }: { children: ReactNode }) {
         caught instanceof Error ? caught.message : t("cashier.errors.posSessionControl")
       );
     }
+  };
+
+  const handleReplaceEmptyShift = async (sessionId: string) => {
+    setErrorMessage(null);
+    setNotice(null);
+    try {
+      await shiftApi().close(sessionId);
+    } catch (caught) {
+      setErrorMessage(
+        caught instanceof Error ? caught.message : t("cashier.errors.posSessionControl")
+      );
+      return;
+    }
+    await handleOpenSession();
   };
 
   const handleShiftClosedInSetup = async () => {
@@ -501,7 +526,9 @@ export function PosWorkspaceProvider({ children }: { children: ReactNode }) {
         onLocationChange={(value) => void handleLocationChange(value)}
         onRegisterChange={(value) => void handleRegisterChange(value)}
         currentShift={currentShift}
+        recentCloseAt={recentCloseAt}
         onOpenSession={() => void handleOpenSession()}
+        onReplaceEmptyShift={(sessionId) => void handleReplaceEmptyShift(sessionId)}
         onShiftClosed={() => void handleShiftClosedInSetup()}
         onContinue={handleContinue}
         onLogout={() => void logout()}

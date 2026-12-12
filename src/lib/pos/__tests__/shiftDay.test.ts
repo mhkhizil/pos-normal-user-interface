@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayStatus, usableShiftId } from "../shiftDay";
+import { closedRecently, dayStatus, usableShiftId } from "../shiftDay";
 
 describe("room board day", () => {
   const due = "2026-10-08T12:00:00Z";
@@ -37,5 +37,20 @@ describe("usable shift", () => {
 
   it("is shared on a daily till", () => {
     expect(usableShiftId({ shiftRule: "DAILY", shift: open("other") }, "me")).toBe("shift-1");
+  });
+});
+
+describe("shift closed recently", () => {
+  const at = (iso: string) => new Date(iso).getTime();
+
+  it("holds back a sign-in soon after the night close", () => {
+    expect(closedRecently("2026-12-07T16:34:00Z", at("2026-12-07T16:39:00Z"))).toBe(true);
+    expect(closedRecently("2026-12-07T16:34:00Z", at("2026-12-07T20:33:00Z"))).toBe(true);
+  });
+
+  it("opens as usual the next day, or when nothing was ever closed", () => {
+    expect(closedRecently("2026-12-07T16:34:00Z", at("2026-12-07T20:35:00Z"))).toBe(false);
+    expect(closedRecently("2026-12-07T16:34:00Z", at("2026-12-08T09:08:00Z"))).toBe(false);
+    expect(closedRecently(null, at("2026-12-08T09:08:00Z"))).toBe(false);
   });
 });
