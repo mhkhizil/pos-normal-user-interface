@@ -2293,6 +2293,10 @@
       "note": "Net sales: after discounts, before tax and service charge. FOC counts at 0; voids are left out."
     },
     "openHint": "Your shift starts now, so your sales are put to you.",
+    "openByEmpty": "It has no sales.",
+    "replaceEmpty": "Close it and start my shift",
+    "closedAt": "The shift on this device was closed at {{time}}.",
+    "closedAtHint": "Open a new shift only if you are selling now.",
     "openButton": "Open shift",
     "openBy": "{{name}} has a shift open on this POS device.",
     "openByHint": "They end it when they log out, or you close it now and start yours.",
