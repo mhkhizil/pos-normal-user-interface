@@ -6,6 +6,7 @@ import type { Hostess } from "@/core/domain/entities/Hostess";
 import { LadyPicker } from "../ktv/LadyPicker";
 import { ItemNoteField } from "@/components/notes/ItemNoteField";
 import { cleanNote } from "@/lib/notes/itemNote";
+import { resolveNoteLadies } from "@/lib/notes/noteLadies";
 
 export interface LineEdit {
   /** How many of the item the price and FOC are for; the rest stay as they are. */
@@ -93,6 +94,8 @@ export function LineEditDialog({
     return options;
   })();
   const [noteText, setNoteText] = useState(note ?? "");
+  const [noteLady, setNoteLady] = useState<string>();
+  const noteLadies = canOrder ? allLadies || orderers : undefined;
   // Part of an item can be priced on its own only in whole units.
   const canSplit = quantity > 1 && Number.isInteger(quantity);
   const [count, setCount] = useState(quantity);
@@ -109,14 +112,14 @@ export function LineEditDialog({
       setError(t("cashier.lineEdit.priceRequired"));
       return;
     }
+    const found = resolveNoteLadies(noteText, noteLadies, 1, noteLady);
+    const [lady] = found.orderedBy || [];
     onSave({
       quantity: count,
       unitPrice: value,
       foc,
-      ...(canOrder ? { orderedBy: orderer } : {}),
-      ...(quickNotes && cleanNote(noteText) !== cleanNote(note)
-        ? { note: cleanNote(noteText) ?? null }
-        : {}),
+      ...(canOrder ? { orderedBy: lady?.id ?? orderer } : {}),
+      ...(quickNotes && found.note !== cleanNote(note) ? { note: found.note ?? null } : {}),
     });
   };
 
@@ -263,7 +266,14 @@ export function LineEditDialog({
         ) : null}
 
         {quickNotes ? (
-          <ItemNoteField value={noteText} onChange={setNoteText} quickNotes={quickNotes} />
+          <ItemNoteField
+            value={noteText}
+            onChange={setNoteText}
+            quickNotes={quickNotes}
+            ladies={noteLadies}
+            picked={noteLady}
+            onPick={setNoteLady}
+          />
         ) : null}
 
         <div className="space-y-1 border-t border-slate-800 pt-3 text-sm">

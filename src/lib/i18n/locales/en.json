@@ -2349,6 +2349,9 @@
     "placeholder": "Note for the kitchen…",
     "button": "Note",
     "title": "Note · {{name}}",
-    "save": "Save note"
+    "save": "Save note",
+    "orderedBy": "Ordered by: {{names}}",
+    "shareQuantity": "Qty {{quantity}} → {{each}} each",
+    "whichLady": "Which lady ordered it?"
   }
 }

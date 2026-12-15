@@ -3864,12 +3864,13 @@ export function CashierPage() {
                 variantsByProductId={variantsByProductId}
                 orderedProductQuantities={orderedProductQuantities}
                 onLoadVariants={fetchProductVariants}
-                onAdd={(product, variantId, quantity, modifiers, note) =>
-                  handleAddProduct(product, variantId, quantity, modifiers, undefined, note)
+                onAdd={(product, variantId, quantity, modifiers, note, orderedBy) =>
+                  handleAddProduct(product, variantId, quantity, modifiers, orderedBy?.id, note)
                 }
                 onClose={handleCloseMenu}
                 offerOptions
                 quickNotes={quickNotes}
+                ladies={workingHostesses}
                 onLoadProduct={fetchProduct}
                 toolbar={
                   menuCategories.length ? (

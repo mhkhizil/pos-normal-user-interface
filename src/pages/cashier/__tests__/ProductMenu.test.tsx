@@ -370,6 +370,55 @@ describe("ProductMenu", () => {
     );
   });
 
+  it("makes a lady named in the note the one who ordered, one item each", async () => {
+    const onAdd = vi.fn().mockResolvedValue(undefined);
+    const jager = new Product({
+      id: "product-j",
+      tenantId: "t1",
+      name: "Jager Bomb",
+      basePrice: "15000.0000",
+      modifierGroups: [
+        {
+          id: "ice",
+          name: "Ice",
+          minSelection: 0,
+          maxSelection: 1,
+          isRequired: false,
+          modifiers: [{ id: "no-ice", name: "No ice", priceDelta: "0", isDefault: false }],
+        },
+      ],
+    });
+    const jagerVariant = new ProductVariant({ id: "variant-j", productId: "product-j" });
+    const phway = { id: "h1", name: "ဖွေးဖွေး" };
+    const popo = { id: "h2", name: "ပိုပို" };
+
+    render(
+      <ProductMenu
+        products={[jager]}
+        variantsByProductId={{ "product-j": [jagerVariant] }}
+        onLoadVariants={vi.fn()}
+        onAdd={onAdd}
+        onClose={vi.fn()}
+        offerOptions
+        ladies={[phway, popo]}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Jager Bomb/ }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByPlaceholderText("itemNote.placeholder"), {
+      target: { value: "ဖွေးဖွေး/ပိုပို" },
+    });
+    expect(within(dialog).getByText(/itemNote.whichLady/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "cashier.orderPanel.increaseQuantity" }));
+    expect(within(dialog).queryByText(/itemNote.whichLady/)).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "cashier.productMenu.add" }));
+
+    await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(2));
+    expect(onAdd).toHaveBeenNthCalledWith(1, jager, "variant-j", 1, undefined, undefined, phway);
+    expect(onAdd).toHaveBeenNthCalledWith(2, jager, "variant-j", 1, undefined, undefined, popo);
+  });
+
   it("asks the product itself for options the menu list left out", async () => {
     const onAdd = vi.fn().mockResolvedValue(undefined);
     // The menu list carries the product without its options, as the server may send it.

@@ -141,3 +141,31 @@ export const pendingOrderItems = (
       ...(item.note ? { note: item.note } : {}),
     };
   });
+
+/**
+ * Gives a row its note and the ladies it names: one row each, the quantity
+ * shared evenly. A hostess service keeps its hostess.
+ */
+export const setPendingNoteLadies = (
+  items: PendingItem[],
+  key: string,
+  note: string | undefined,
+  ladies: { id: string; name: string }[]
+): PendingItem[] => {
+  const source = items.find((entry) => pendingKey(entry) === key);
+  if (!source) return items;
+  const each = source.quantity / ladies.length;
+  if (source.service || !ladies.length || !Number.isInteger(each)) {
+    return setPendingNote(items, key, note);
+  }
+  return ladies.reduce(
+    (current, lady) => {
+      const row = { ...source, note: note || undefined, hostessId: lady.id, hostessName: lady.name, quantity: each };
+      const twin = current.find((entry) => pendingKey(entry) === pendingKey(row));
+      return twin
+        ? current.map((entry) => (entry === twin ? { ...entry, quantity: entry.quantity + each } : entry))
+        : [...current, row];
+    },
+    items.filter((entry) => entry !== source)
+  );
+};

@@ -30,6 +30,7 @@ import {
 } from "@/core/application/services/PosPaymentCatalog";
 import { ChosenModifier, PaymentMethod, Product, SalesOrderLine } from "@/core/domain/entities/Cashier";
 import { ItemNoteDialog } from "@/components/notes/ItemNoteDialog";
+import type { NoteLady } from "@/lib/notes/noteLadies";
 import { GuestCard, GuestWallet } from "@/core/domain/entities/GuestWallet";
 import {
   SpaRoom,
@@ -91,6 +92,7 @@ import {
   pendingOrderItems,
   setOrderedBy,
   setPendingNote,
+  setPendingNoteLadies,
   pendingSaving,
   pendingTotal,
   toggleOneFoc,
@@ -1790,7 +1792,8 @@ export function SpaBoardPage({ kind = "spa" }: { kind?: RoomKind }) {
     variantId: string,
     quantity: number,
     modifiers?: ChosenModifier[],
-    note?: string
+    note?: string,
+    orderedBy?: NoteLady
   ) => {
     if (!session || billClosed) throw new Error(tr("errors.sessionRequired"));
     const variants = variantsByProductId[product.id]?.length
@@ -1827,6 +1830,7 @@ export function SpaBoardPage({ kind = "spa" }: { kind?: RoomKind }) {
               : product.name,
           unitPrice,
           ...extras,
+          ...(orderedBy ? { hostessId: orderedBy.id, hostessName: orderedBy.name } : {}),
         },
         Math.max(1, quantity)
       )
@@ -3160,6 +3164,7 @@ export function SpaBoardPage({ kind = "spa" }: { kind?: RoomKind }) {
                   onClose={closeRoomOrder}
                   offerOptions
                   quickNotes={venue.quickNotes}
+                  ladies={isSpa ? undefined : workingHostesses}
                   onLoadProduct={fetchProduct}
                 />
               </div>
@@ -3510,8 +3515,14 @@ export function SpaBoardPage({ kind = "spa" }: { kind?: RoomKind }) {
             name={item.name}
             note={item.note}
             quickNotes={venue.quickNotes}
-            onSave={(note) => {
-              setPending((current) => setPendingNote(current, noteFor, note));
+            ladies={isSpa || item.service ? undefined : workingHostesses}
+            quantity={item.quantity}
+            onSave={(note, orderedBy) => {
+              setPending((current) =>
+                orderedBy
+                  ? setPendingNoteLadies(current, noteFor, note, orderedBy)
+                  : setPendingNote(current, noteFor, note)
+              );
               setNoteFor(null);
             }}
             onClose={() => setNoteFor(null)}

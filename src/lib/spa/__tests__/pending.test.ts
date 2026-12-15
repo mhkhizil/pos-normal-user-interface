@@ -7,6 +7,7 @@ import {
   pendingTotal,
   setOrderedBy,
   setPendingNote,
+  setPendingNoteLadies,
   toggleOneFoc,
 } from "../pending";
 
@@ -104,5 +105,36 @@ describe("setOrderedBy", () => {
 
     expect(noted).toEqual([{ ...beer, note: "No ice", quantity: 3 }]);
     expect(setPendingNote(noted, pendingKey(noted[0]))).toEqual([{ ...beer, quantity: 3 }]);
+  });
+});
+
+describe("setPendingNoteLadies", () => {
+  const jager = { variantId: "v1", productId: "p1", name: "Jager Bomb", unitPrice: 15000 };
+
+  it("splits the item one per lady", () => {
+    const items = addPending([], { ...jager, note: "ဖွေးဖွေး/ပိုပို" }, 2);
+    const next = setPendingNoteLadies(items, pendingKey(items[0]), undefined, [
+      { id: "h1", name: "ဖွေးဖွေး" },
+      { id: "h2", name: "ပိုပို" },
+    ]);
+    expect(next.map((item) => [item.hostessId, item.hostessName, item.quantity, item.note])).toEqual([
+      ["h1", "ဖွေးဖွေး", 1, undefined],
+      ["h2", "ပိုပို", 1, undefined],
+    ]);
+  });
+
+  it("merges into a row the lady already has", () => {
+    const items = [
+      ...addPending([], { ...jager, hostessId: "h1", hostessName: "ဖွေးဖွေး" }, 1),
+      { ...jager, quantity: 1, note: "ဖွေးဖွေး" },
+    ];
+    const next = setPendingNoteLadies(items, pendingKey(items[1]), undefined, [{ id: "h1", name: "ဖွေးဖွေး" }]);
+    expect(next).toEqual([{ ...jager, hostessId: "h1", hostessName: "ဖွေးဖွေး", quantity: 2 }]);
+  });
+
+  it("only saves the note on a hostess service", () => {
+    const items = addPending([], { ...jager, hostessId: "h9", service: true }, 1);
+    const next = setPendingNoteLadies(items, pendingKey(items[0]), "x", [{ id: "h1", name: "ဖွေးဖွေး" }]);
+    expect(next[0]).toMatchObject({ hostessId: "h9", note: "x" });
   });
 });

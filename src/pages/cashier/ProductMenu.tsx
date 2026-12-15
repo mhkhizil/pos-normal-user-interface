@@ -15,7 +15,7 @@ import {
 } from "@/lib/modifiers/choices";
 import { OptionGroup } from "@/components/modifiers/OptionGroup";
 import { ItemNoteField } from "@/components/notes/ItemNoteField";
-import { cleanNote } from "@/lib/notes/itemNote";
+import { resolveNoteLadies, type NoteLady } from "@/lib/notes/noteLadies";
 import { formatPosMoney, variantOptionsName } from "@/lib/pos/orderListDisplay";
 
 interface ProductMenuProps {
@@ -28,9 +28,12 @@ interface ProductMenuProps {
     variantId: string,
     quantity: number,
     modifiers?: ChosenModifier[],
-    note?: string
+    note?: string,
+    orderedBy?: NoteLady
   ) => Promise<void>;
   onClose: () => void;
+  /** Ladies whose names typed in the note become who ordered the item. */
+  ladies?: (NoteLady & { nickname?: string | null })[];
   /** The shop's quick notes, offered with the item's options. */
   quickNotes?: string[];
   /** Asks for the item's options (add-ons) before adding it. */
@@ -95,6 +98,7 @@ export function ProductMenu({
   toolbar,
   offerOptions = false,
   quickNotes = [],
+  ladies,
   onLoadProduct,
 }: ProductMenuProps) {
   const { t } = useTranslation();
@@ -108,6 +112,7 @@ export function ProductMenu({
   const [needsVariantChoice, setNeedsVariantChoice] = useState(false);
   const [selectedOptions, setSelectedOptions] = useState<string[]>([]);
   const [note, setNote] = useState("");
+  const [pickedLady, setPickedLady] = useState<string>();
   // The option groups of the product being priced: the menu's, or the product's own.
   const [optionGroups, setOptionGroups] = useState<ModifierGroup[]>([]);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -181,6 +186,7 @@ export function ProductMenu({
     setNeedsVariantChoice(false);
     setSelectedOptions([]);
     setNote("");
+    setPickedLady(undefined);
     setOptionGroups([]);
     setSelectedProduct(null);
     setSelectedVariantId("");
@@ -200,15 +206,22 @@ export function ProductMenu({
     variantId: string,
     nextQuantity: number,
     modifiers?: ChosenModifier[],
-    itemNote?: string
+    itemNote?: string,
+    orderedBy?: NoteLady[]
   ) => {
     if (!variantId) return false;
     setIsAdding(true);
     setLocalError(null);
     try {
-      await (itemNote
-        ? onAdd(product, variantId, nextQuantity, modifiers, itemNote)
-        : onAdd(product, variantId, nextQuantity, modifiers));
+      if (orderedBy?.length) {
+        for (const lady of orderedBy) {
+          await onAdd(product, variantId, nextQuantity / orderedBy.length, modifiers, itemNote, lady);
+        }
+      } else {
+        await (itemNote
+          ? onAdd(product, variantId, nextQuantity, modifiers, itemNote)
+          : onAdd(product, variantId, nextQuantity, modifiers));
+      }
       setQuantity(1);
       return true;
     } catch (caught) {
@@ -266,6 +279,8 @@ export function ProductMenu({
     }
   };
 
+  const noteLadies = selectedProduct?.askWhoServed ? undefined : ladies;
+
   const addSelected = async () => {
     if (!selectedProduct || !selectedVariantId) return;
     const missing = missingGroup(optionGroups, selectedOptions);
@@ -274,12 +289,14 @@ export function ProductMenu({
       return;
     }
     const modifiers = chosenModifiers(optionGroups, selectedOptions);
+    const found = resolveNoteLadies(note, noteLadies, quantity, pickedLady);
     const added = await addProduct(
       selectedProduct,
       selectedVariantId,
       quantity,
       modifiers.length ? modifiers : undefined,
-      cleanNote(note)
+      found.note,
+      found.orderedBy
     );
     if (added) closeVariantModal();
   };
@@ -451,7 +468,15 @@ export function ProductMenu({
             ))}
 
             {offerOptions ? (
-              <ItemNoteField value={note} onChange={setNote} quickNotes={quickNotes} />
+              <ItemNoteField
+                value={note}
+                onChange={setNote}
+                quickNotes={quickNotes}
+                ladies={noteLadies}
+                quantity={quantity}
+                picked={pickedLady}
+                onPick={setPickedLady}
+              />
             ) : null}
 
             <div className="mt-4 text-xs text-slate-300">
