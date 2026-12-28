@@ -5,6 +5,7 @@ import { ApiShiftRepository } from "../ApiShiftRepository";
 const summaryBody = {
   sessionId: "shift-1",
   registerName: "Front desk",
+  locationName: "Main Branch",
   cashierName: "Ma Aye",
   openedAt: "2026-10-07T08:00:00Z",
   closedAt: "2026-10-07T16:00:00Z",
@@ -13,6 +14,7 @@ const summaryBody = {
   actualClosingCash: null,
   cashVariance: null,
   totalSales: 70000,
+  totalDiscount: 2500,
   totalRefunds: 5000,
   netTotal: 65000,
   salesCount: 4,
@@ -35,7 +37,9 @@ describe("ApiShiftRepository", () => {
     expect(summary).toMatchObject({
       sessionId: "shift-1",
       registerName: "Front desk",
+      locationName: "Main Branch",
       netTotal: 65000,
+      totalDiscount: 2500,
       tipAmount: 3000,
     });
   });
@@ -50,5 +54,14 @@ describe("ApiShiftRepository", () => {
     const summary = await repository.summary("shift-1");
 
     expect(summary.tipAmount).toBe(2500);
+  });
+
+  it("takes the discount from a totals block when supplied there", async () => {
+    const get = vi.fn().mockResolvedValue({
+      success: true,
+      data: { ...summaryBody, totalDiscount: undefined, totals: { totalDiscount: "1500.0000" } },
+    });
+    const repository = new ApiShiftRepository({ get } as unknown as HttpClient);
+    expect((await repository.summary("shift-1")).totalDiscount).toBe(1500);
   });
 });

@@ -16,6 +16,7 @@ import { useWorkingHostesses } from "@/core/presentation/hooks/useWorkingHostess
 import { useDateFormatter, useNumberFormatter } from "@/lib/i18n/formatters";
 import {
   formatPosQuantity,
+  isFullyCompedOrder,
   lineDisplayName,
   salesOrderServiceTypeKey,
   salesOrderStatusKey,
@@ -26,7 +27,7 @@ import { EditOrderDialog } from "./salesOrders/EditOrderDialog";
 import { useVenueSetting } from "@/core/presentation/hooks/useVenueSetting";
 
 type StatusTab = "open" | "completed" | "voided";
-type ServiceFilter = "ALL" | "DINE_IN" | "TAKE_AWAY" | "DELIVERY" | "PICK_UP";
+type ServiceFilter = "ALL" | "DINE_IN" | "TAKE_AWAY" | "DELIVERY" | "PICK_UP" | "KTV" | "SPA";
 
 const serviceFilters: { id: ServiceFilter; labelKey: string }[] = [
   { id: "ALL", labelKey: "salesOrders.serviceFilters.all" },
@@ -34,10 +35,15 @@ const serviceFilters: { id: ServiceFilter; labelKey: string }[] = [
   { id: "TAKE_AWAY", labelKey: "salesOrders.serviceFilters.takeAway" },
   { id: "DELIVERY", labelKey: "salesOrders.serviceFilters.delivery" },
   { id: "PICK_UP", labelKey: "salesOrders.serviceFilters.pickUp" },
+  { id: "KTV", labelKey: "salesOrders.serviceFilters.ktv" },
+  { id: "SPA", labelKey: "salesOrders.serviceFilters.spa" },
 ];
 
 const matchesServiceFilter = (order: SalesOrder, filter: ServiceFilter) => {
   if (filter === "ALL") return true;
+  const roomKind = order.place?.kind;
+  if (filter === "KTV" || filter === "SPA") return roomKind === filter;
+  if (roomKind === "KTV" || roomKind === "SPA") return false;
   const type = String(order.serviceType || "").toUpperCase();
   if (filter === "DINE_IN") return type === "DINE_IN" || type === "TABLE";
   if (filter === "TAKE_AWAY") return type === "TAKE_AWAY" || type === "TAKEAWAY";
@@ -93,7 +99,7 @@ export function SalesOrdersPage() {
   const { formatDateTime } = useDateFormatter();
   const { formatCurrency } = useNumberFormatter();
   const { user } = useAuth();
-  const { activeLocationId, activePosRegisterId } = usePosWorkspace();
+  const { activeLocationId, activePosRegisterId, currentShift } = usePosWorkspace();
   const {
     orders,
     page,
@@ -104,6 +110,7 @@ export function SalesOrdersPage() {
     error,
     fetchOrders,
     fetchOrderById,
+    fetchOrderBill,
     fetchOrderLines,
     createOrder,
     deleteOrder,
@@ -118,11 +125,14 @@ export function SalesOrdersPage() {
 
   const [statusTab, setStatusTab] = useState<StatusTab>("open");
   const [serviceFilter, setServiceFilter] = useState<ServiceFilter>("ALL");
+  const sellsKtv = currentShift?.sellsAt.includes("KTV") ?? false;
+  const sellsSpa = currentShift?.sellsAt.includes("SPA") ?? false;
   const [search, setSearch] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [edits, setEdits] = useState<SalesOrderEditDTO[]>([]);
+  const [previewBill, setPreviewBill] = useState<{ orderId: string; subtotal: string; totalDiscount: string; totalTax: string; serviceCharge: string; grandTotal: string } | null>(null);
 
   const tenantId = String(user?.tenantId || "");
   const locationId = activeLocationId;
@@ -144,7 +154,26 @@ export function SalesOrdersPage() {
     [hostesses]
   );
 
+  useEffect(() => {
+    if (!selectedOrder || selectedOrder.status !== "DRAFT") {
+      setPreviewBill(null);
+      return;
+    }
+    let active = true;
+    setPreviewBill(null);
+    void fetchOrderBill(selectedOrder.id)
+      .then((bill) => { if (active) setPreviewBill(bill); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [fetchOrderBill, selectedOrder?.id, selectedOrder?.status]);
+
   const statusFilter = statusTabFilters[statusTab];
+
+  useEffect(() => {
+    if ((serviceFilter === "KTV" && !sellsKtv) || (serviceFilter === "SPA" && !sellsSpa)) {
+      setServiceFilter("ALL");
+    }
+  }, [serviceFilter, sellsKtv, sellsSpa]);
 
   useEffect(() => {
     void fetchOrders({
@@ -312,12 +341,16 @@ export function SalesOrdersPage() {
     }
   };
 
-  const money = (value: unknown) => formatCurrency(Number(value) || 0);
+  const money = (value: unknown) => formatCurrency(Number(value) || 0, venue.currency);
+  const detailBill = previewBill?.orderId === selectedOrder?.id ? previewBill : selectedOrder;
+  const isFocBill = selectedOrder ? isFullyCompedOrder(selectedOrder, orderLines) : false;
 
   const orderSummary = (order: SalesOrder) => {
     const parts = [
       order.customerName || t("salesOrders.walkIn"),
-      t(salesOrderServiceTypeKey(order.serviceType)),
+      order.place?.kind === "KTV" || order.place?.kind === "SPA"
+        ? t(`salesOrders.serviceFilters.${order.place.kind.toLowerCase()}`)
+        : t(salesOrderServiceTypeKey(order.serviceType)),
     ];
     if (order.pickupNumber) {
       parts.push(t("salesOrders.pickup", { number: order.pickupNumber }));
@@ -438,6 +471,11 @@ export function SalesOrdersPage() {
                         >
                           {t(salesOrderStatusKey(order.status))}
                         </span>
+                        {order.place?.kind === "TABLE" ? (
+                          <span className="rounded bg-slate-700 px-2 py-0.5 text-[11px] font-semibold text-white">
+                            {t("salesOrders.tableNumber", { number: order.place.number })}
+                          </span>
+                        ) : null}
                         {order.itemCount != null ? (
                           <span className="text-[11px] text-slate-400">
                             {order.itemCount === 1
@@ -536,8 +574,15 @@ export function SalesOrdersPage() {
                   </div>
                 </div>
                 <p className="mt-2 text-xs text-slate-500">
-                  {t(salesOrderServiceTypeKey(selectedOrder.serviceType))}
+                  {selectedOrder.place?.kind === "KTV" || selectedOrder.place?.kind === "SPA"
+                    ? t(`salesOrders.serviceFilters.${selectedOrder.place.kind.toLowerCase()}`)
+                    : t(salesOrderServiceTypeKey(selectedOrder.serviceType))}
                 </p>
+                {selectedOrder.place?.kind === "TABLE" ? (
+                  <p className="mt-1 text-sm font-semibold text-slate-700">
+                    {t("salesOrders.tableNumber", { number: selectedOrder.place.number })}
+                  </p>
+                ) : null}
                 <div className="mt-3 flex gap-2">
                   <button
                     type="button"
@@ -615,10 +660,10 @@ export function SalesOrdersPage() {
                   <div className="mt-4 space-y-1 border-t border-slate-200 pt-3 text-sm">
                     {(
                       [
-                        ["subtotal", selectedOrder.subtotal],
-                        ["discount", selectedOrder.totalDiscount],
-                        ["tax", selectedOrder.totalTax],
-                        ["serviceCharge", selectedOrder.serviceCharge],
+                        ["subtotal", detailBill?.subtotal],
+                        ["discount", detailBill?.totalDiscount],
+                        ["tax", detailBill?.totalTax],
+                        ["serviceCharge", detailBill?.serviceCharge],
                         ["tip", selectedOrder.tipAmount],
                       ] as const
                     ).map(([label, value]) =>
@@ -631,7 +676,7 @@ export function SalesOrdersPage() {
                     )}
                     <div className="flex justify-between pt-1 text-base font-bold">
                       <span>{t("salesOrders.total")}</span>
-                      <span>{money(selectedOrder.grandTotal)}</span>
+                      <span>{money(detailBill?.grandTotal)}</span>
                     </div>
                   </div>
                 ) : null}
@@ -665,11 +710,23 @@ export function SalesOrdersPage() {
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
                     {t("salesOrders.paymentDetail")}
                   </p>
-                  <div className="mt-2 flex justify-between text-sm">
+                  {selectedOrder.payments?.map((payment, index) => (
+                    <div key={`${payment.methodName}-${index}`} className="mt-2 flex justify-between gap-3 text-sm">
+                      <span>{payment.methodName}</span>
+                      <span className="font-medium">{money(payment.amount)}</span>
+                    </div>
+                  ))}
+                  {isFocBill ? (
+                    <div className="mt-2 flex justify-between gap-3 text-sm">
+                      <span>{t("salesOrders.foc")}</span>
+                      <span className="font-medium">{money(0)}</span>
+                    </div>
+                  ) : null}
+                  <div className={`mt-2 flex justify-between text-sm ${isCompletedSalesOrder(selectedOrder) ? "font-semibold text-emerald-600" : ""}`}>
                     <span>{t(salesOrderStatusKey(selectedOrder.status))}</span>
                     {!isVoidedSalesOrder(selectedOrder) ? (
                       <span className="font-semibold">
-                        {money(selectedOrder.grandTotal)}
+                        {money(detailBill?.grandTotal)}
                       </span>
                     ) : null}
                   </div>
@@ -687,7 +744,9 @@ export function SalesOrdersPage() {
         </aside>
 
         <aside className="flex min-h-0 flex-row flex-wrap gap-2 overflow-y-auto rounded-md bg-[#161616] p-1.5 lg:flex-col lg:flex-nowrap">
-          {serviceFilters.map((filter) => (
+          {serviceFilters.filter((filter) =>
+            (filter.id !== "KTV" || sellsKtv) && (filter.id !== "SPA" || sellsSpa)
+          ).map((filter) => (
             <button
               key={filter.id}
               type="button"

@@ -8,7 +8,7 @@ import { shiftSlip } from "@/lib/printing/shiftSlip";
 /** Prints a shift's report on this till's receipt printer. */
 export function useShiftPrinter() {
   const { user } = useAuth();
-  const { activeLocationId, activePosRegisterId } = usePosWorkspace();
+  const { activeLocationId, activeLocationName, activePosRegisterId } = usePosWorkspace();
   const printer = usePrinterConnection(
     String(user?.tenantId || ""),
     activePosRegisterId,
@@ -16,7 +16,10 @@ export function useShiftPrinter() {
   );
   const { printReceipt } = printer;
   return useCallback(
-    (summary: ShiftSummary) => printReceipt(shiftSlip(summary)),
-    [printReceipt]
+    (summary: ShiftSummary) => printReceipt(shiftSlip({
+      ...summary,
+      locationName: summary.locationName || activeLocationName,
+    })),
+    [activeLocationName, printReceipt]
   );
 }

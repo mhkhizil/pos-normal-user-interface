@@ -222,11 +222,11 @@ const PLACE_KINDS = ["TABLE", "KTV", "SPA"] as const;
 const toPlace = (value: unknown): SalesOrderPlace | null => {
   const place = asRecord(value);
   const kind = PLACE_KINDS.find((item) => item === place?.kind);
-  if (!place || !kind || !place.number || !place.openedAt) return null;
+  if (!place || !kind || !place.number) return null;
   return {
     kind,
     number: String(place.number),
-    openedAt: String(place.openedAt),
+    openedAt: place.openedAt ? String(place.openedAt) : undefined,
     closedAt: place.closedAt ? String(place.closedAt) : null,
     manualInAt: place.manualInAt ? String(place.manualInAt) : null,
     manualOutAt: place.manualOutAt ? String(place.manualOutAt) : null,

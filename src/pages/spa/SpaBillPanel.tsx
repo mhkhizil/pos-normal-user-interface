@@ -35,6 +35,15 @@ const rowIconBase =
 const rowIconButton = `${rowIconBase} border-slate-600 text-slate-200 hover:bg-slate-800`;
 const rowRemoveButton = `${rowIconBase} border-red-900 text-red-300 hover:bg-red-950/60`;
 
+const breakdownKey = (kind: RoomKind) => `pos:show-bill-breakdown:${kind}`;
+const readShowBreakdown = (kind: RoomKind) => {
+  try {
+    return window.localStorage.getItem(breakdownKey(kind)) !== "false";
+  } catch {
+    return true;
+  }
+};
+
 export function SpaBillPanel({
   kind = "spa",
   room,
@@ -148,6 +157,12 @@ export function SpaBillPanel({
   const tr = useRoomText(kind);
   const { t } = useTranslation();
   const [openRows, setOpenRows] = useState<Record<string, boolean>>({});
+  const [showBreakdown, setShowBreakdown] = useState(() => readShowBreakdown(kind));
+  const toggleBreakdown = () => {
+    const next = !showBreakdown;
+    setShowBreakdown(next);
+    try { window.localStorage.setItem(breakdownKey(kind), String(next)); } catch { /* Keep this choice for the current visit. */ }
+  };
   const [ladyFor, setLadyFor] = useState<PendingItem | null>(null);
   const warning = getKtvWarning(session.endsAt, nowMs);
   const discountBps = wallet?.discountBpsSnapshot || 0;
@@ -634,9 +649,19 @@ export function SpaBillPanel({
         </section>
       ) : null}
 
+      <button
+        type="button"
+        aria-expanded={showBreakdown}
+        onClick={toggleBreakdown}
+        className="flex min-h-8 w-full shrink-0 items-center justify-between gap-2 rounded px-1 text-xs font-medium text-slate-400 hover:bg-slate-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+      >
+        {t(showBreakdown ? "cashier.orderPanel.hideBreakdown" : "cashier.orderPanel.showBreakdown")}
+        <SeatingIcon name="chevron" className={`h-4 w-4 transition-transform ${showBreakdown ? "rotate-180" : ""}`} />
+      </button>
+
       {breakdown ? (
         <section className="shrink-0 space-y-1 text-sm">
-          <BillBreakdownRows breakdown={breakdown} dark />
+          {showBreakdown ? <BillBreakdownRows breakdown={breakdown} dark /> : null}
           <p className="flex justify-between border-t border-slate-800 pt-1.5 text-base font-bold">
             <span>{tr("estimatedTotal")}</span>
             <span>{money(breakdown.total)}</span>
@@ -644,27 +669,31 @@ export function SpaBillPanel({
         </section>
       ) : (
       <section className="shrink-0 space-y-0.5 text-sm">
-        <p className="flex justify-between text-slate-300">
-          <span>{billClosed ? tr("treatmentCharge") : tr("treatmentSoFar")}</span>
-          <span>{money(quote?.treatmentCharge)}</span>
-        </p>
-        <p className="flex justify-between text-slate-300">
-          <span>{tr("servicesCharge")}</span>
-          <span>{money(quote?.servicesCharge)}</span>
-        </p>
+        {showBreakdown ? (
+          <>
+            <p className="flex justify-between text-slate-300">
+              <span>{billClosed ? tr("treatmentCharge") : tr("treatmentSoFar")}</span>
+              <span>{money(quote?.treatmentCharge)}</span>
+            </p>
+            <p className="flex justify-between text-slate-300">
+              <span>{tr("servicesCharge")}</span>
+              <span>{money(quote?.servicesCharge)}</span>
+            </p>
+          </>
+        ) : null}
         {prepaid ? (
           <p className="flex justify-between border-t border-slate-800 pt-1.5 text-base font-semibold text-white">
             <span>{tr("paidSoFar")}</span>
             <span>{money(quote?.paidTotal)}</span>
           </p>
         ) : null}
-        {!prepaid && discount > 0 ? (
+        {showBreakdown && !prepaid && discount > 0 ? (
           <p className="flex justify-between text-slate-300">
             <span>{tr("discountLine", { percent: discountBps / 100 })}</span>
             <span>−{money(discount)}</span>
           </p>
         ) : null}
-        {!prepaid && tip > 0 ? (
+        {showBreakdown && !prepaid && tip > 0 ? (
           <p className="flex justify-between text-slate-300">
             <span>{tr("tip")}</span>
             <span>{money(tip)}</span>
@@ -676,7 +705,7 @@ export function SpaBillPanel({
               <span>{tr("estimatedTotal")}</span>
               <span>{money(estimateCardCharge({ runningTotal, discountBps, tip }))}</span>
             </p>
-            <p className="text-[11px] text-slate-500">{tr("taxNote")}</p>
+            {showBreakdown ? <p className="text-[11px] text-slate-500">{tr("taxNote")}</p> : null}
           </>
         ) : null}
       </section>

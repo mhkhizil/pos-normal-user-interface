@@ -65,6 +65,8 @@
     "topbarTitle": "လုပ်ငန်းခွင်",
     "topbarSubtitle": "အကောင့်ဝင်ထားသော အက်ပ်",
     "signedInAs": "ဝင်ထားသူ",
+    "location": "တည်နေရာ",
+    "posRegister": "POS ငွေကောက်စက်",
     "fullAccessRole": "အပြည့်အဝ ခွင့်ပြုချက်",
     "userRole": "အသုံးပြုသူ",
     "userFallback": "အသုံးပြုသူ",
@@ -926,6 +928,9 @@
       "guests": "ဧည့်သည် {{count}} ဦး",
       "seats": "ထိုင်ခုံ {{count}}",
       "moved": "စားပွဲ {{table}} သို့ ပြောင်းပြီးပါပြီ။",
+      "kdsMoveTitle": "စားပွဲ ပြောင်းရွှေ့သည်",
+      "kdsMovePlace": "စားပွဲ {{table}}",
+      "kdsMoveFrom": "စားပွဲ {{table}} မှ ပြောင်းရွှေ့သည်",
       "combined": "ဘောက်ချာများ ပေါင်းပြီးပါပြီ။",
       "joined": "စားပွဲ {{table}} တွဲပြီးပါပြီ။",
       "released": "စားပွဲ {{table}} ပြန်လွှတ်ပြီးပါပြီ။",
@@ -1117,6 +1122,25 @@
       "sessionAlreadyOpen": "POS ဆက်ရှင် ဖွင့်ပြီးသားရှိပါသည်။",
       "sessionRequired": "ဆက်လုပ်ရန် POS ဆက်ရှင် ဖွင့်ပါ။",
       "contextRefreshed": "POS အကြောင်းအရာ ပြန်စစ်ပြီး။"
+    },
+    "focBill": {
+      "button": "ဘေလ်တစ်ခုလုံး FOC",
+      "currentOrder": "လက်ရှိအော်ဒါ",
+      "focBillTitle": "ဘေလ်တစ်ခုလုံး အခမဲ့ပေးမည် · {{room}}",
+      "focBillHint": "ပစ္စည်းအားလုံးကို ရွေးထားသောအကြောင်းရင်းဖြင့် FOC မှတ်တမ်းတင်ပြီး ငွေမယူဘဲ ဘေလ်ကို 0 ဖြင့် ပိတ်မည်။",
+      "focBillAmount": "အခမဲ့ပေးသည့်ငွေ",
+      "focBillNoReason": "FOC အကြောင်းရင်း မရှိသေးပါ။ Discount reasons တွင် ထည့်ပါ။",
+      "focBillConfirm": "ဘေလ်ကို အခမဲ့ပြုမည်",
+      "focBillReason": "FOC အကြောင်းရင်း",
+      "focBillDone": "ဘေလ် အခမဲ့ပြုပြီးပါပြီ။ ပေးချေရန် မကျန်ပါ။",
+      "focBillFailed": "ဤဘေလ်ကို အခမဲ့ပြု၍ မရပါ။",
+      "focBillEmpty": "ဘေလ်အခမဲ့မပြုမီ ပစ္စည်းထည့်ပါ။",
+      "focBillPaid": "ငွေပေးချေထားပြီးသော ဘေလ်ကို အခမဲ့မပြုနိုင်ပါ။ ငွေပြန်အမ်းခြင်းကို အရင်ဆောင်ရွက်ပါ။",
+      "focBillNotZero": "ဘေလ်တွင် ပေးရန်ငွေ ကျန်နေသေးသည်။ မပိတ်မီ ကျသင့်ငွေများကို စစ်ပါ။",
+      "focBillPartialSave": "အော်ဒါမူကြမ်း သိမ်းထားပြီးဖြစ်သော်လည်း ပစ္စည်းအချို့ မထည့်နိုင်ပါ။ ထပ်မလုပ်မီ အော်ဒါထဲက ပစ္စည်းများကို စစ်ပါ။",
+      "focBillOtherOrders": "ဤစားပွဲတွင် အခြားဖွင့်ထားသော အော်ဒါများ ရှိသည်။ ထိုအော်ဒါများကို အရင် FOC လုပ်ပြီးမှ ဤဘေလ်ကို FOC လုပ်ပါ။",
+      "focBillChanged": "ဘေလ်ငွေပမာဏ ပြောင်းသွားသည်။ ပမာဏအသစ်ကို စစ်ပြီး FOC ကို ထပ်အတည်ပြုပါ။",
+      "focBillReasonMismatch": "Item အချို့ကို အခြား FOC အကြောင်းရင်းဖြင့် မှတ်တမ်းတင်ပြီးသားဖြစ်သည်။ ဘေလ်ပိတ်ရန် အကြောင်းရင်းတူကို ရွေးပါ။"
     },
     "productMenu": {
       "allCategories": "အားလုံး",
@@ -1371,6 +1395,7 @@
     }
   },
   "salesOrders": {
+    "tableNumber": "စားပွဲ {{number}}",
     "tabs": {
       "open": "ဖွင့်",
       "completed": "ပြီးဆုံး",
@@ -1405,12 +1430,15 @@
     "serviceCharge": "ဝန်ဆောင်ခ",
     "tip": "ဆုငွေ",
     "paymentDetail": "ငွေပေးချေမှု",
+    "foc": "အခမဲ့ (FOC)",
     "serviceFilters": {
       "all": "အားလုံး",
       "dineIn": "ဆိုင်တွင်စား",
       "takeAway": "ပါဆယ်",
       "delivery": "ပို့ဆောင်",
-      "pickUp": "လာယူ"
+      "pickUp": "လာယူ",
+      "ktv": "KTV",
+      "spa": "SPA"
     },
     "total": "စုစုပေါင်း",
     "page": "စာမျက်နှာ {{page}} / {{totalPages}}",
@@ -2230,6 +2258,7 @@
     "nextPage": "နောက်စာမျက်နှာ"
   },
   "shift": {
+    "totalDiscount": "စုစုပေါင်း လျှော့စျေး",
     "groups": {
       "staffMeal": "ဝန်ထမ်းစား",
       "other": "အခြား",
@@ -2271,7 +2300,8 @@
     "askPrintNo": "မပုံနှိပ်ပါ",
     "confirmBack": "နောက်သို့",
     "done": "ပြီးပြီ",
-    "till": "POS စက်",
+    "till": "POS Register",
+    "location": "ဆိုင်ခွဲ",
     "cashier": "ငွေကိုင်",
     "opened": "ဖွင့်ချိန်",
     "closed": "ပိတ်ချိန်",
@@ -2309,6 +2339,8 @@
     "reasonPlaceholder": "ပျက်စီးနေသော ပစ္စည်း",
     "refundMethod": "ပြန်အမ်းနည်း",
     "posSession": "POS ဆက်ရှင်",
+    "activeSession": "လက်ရှိ POS ဆက်ရှင်",
+    "noActiveSession": "ဖွင့်ထားသော POS ဆက်ရှင် မရှိပါ",
     "orderStatus": "အော်ဒါ အခြေအနေ",
     "subtotal": "ပြန်အမ်းခွဲစုစုပေါင်း",
     "tax": "ပြန်အမ်းအခွန်",

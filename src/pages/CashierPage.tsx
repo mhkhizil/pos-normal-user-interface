@@ -52,6 +52,7 @@ import { useWorkingHostesses } from "@/core/presentation/hooks/useWorkingHostess
 import type { Hostess } from "@/core/domain/entities/Hostess";
 import { SplitItemsDialog, SplitTarget } from "./cashier/SplitItemsDialog";
 import { PaymentView } from "./cashier/PaymentView";
+import { FocBillDialog } from "./cashier/FocBillDialog";
 import { CreditCustomerPicker } from "./cashier/CreditCustomerPicker";
 import type { Customer } from "@/core/domain/entities/Customer";
 import { creditAvailable, isCreditMethod } from "@/lib/pos/credit";
@@ -206,12 +207,14 @@ export function CashierPage() {
     clearError,
   } = useCashier();
   const {
+    fetchOrderById: fetchManagedOrderById,
     fetchOrderLines: fetchManagedOrderLines,
     addOrderLine: addManagedOrderLine,
     deleteOrderLine: deleteManagedOrderLine,
     updateOrder: updateManagedOrder,
     deleteOrder: deleteManagedOrder,
     fetchOrderBill,
+    compOrderLine,
     settleOrder,
   } = useSalesOrderManagement();
   const {
@@ -339,6 +342,9 @@ export function CashierPage() {
   }, [billAdjustments]);
   const [billGeneration, setBillGeneration] = useState(0);
   const [isConfirmingPayment, setIsConfirmingPayment] = useState(false);
+  const [showFocBill, setShowFocBill] = useState(false);
+  const [isCompingBill, setIsCompingBill] = useState(false);
+  const [focPreviewAmount, setFocPreviewAmount] = useState<string | null>(null);
   // A sale taken away asks once, when Confirm pay is pressed, for the details
   // that print on the cashier's slip.
   const [guestDetailsOpen, setGuestDetailsOpen] = useState(false);
@@ -2400,6 +2406,226 @@ export function CashierPage() {
     }
   };
 
+  const handleOpenFocBill = async () => {
+    if (isCompingBill || confirmingPaymentRef.current) return;
+    if (requiresTableAssignment) {
+      promptTableSelection();
+      return;
+    }
+    if (!isDirectCheckoutMode && isSettledSalesOrder(selectedOrder)) {
+      setLocalError(t("cashier.errors.orderAlreadyPaid"));
+      return;
+    }
+    if (!activeOrderLines.length) {
+      setLocalError(t("cashier.focBill.focBillEmpty"));
+      return;
+    }
+    if (isPrimaryTableOrder && tableOrderIds.length > 1) {
+      setLocalError(t("cashier.focBill.focBillOtherOrders"));
+      return;
+    }
+    if (billOptions.isLoading || billOptions.error) {
+      setLocalError(t("cashier.payment.billOptionsError"));
+      return;
+    }
+    try {
+      await requireCashierContext();
+      if (!isDirectCheckoutMode && selectedOrderSession && tableCharges.charges.running.length) {
+        const stopped = await tableCharges.stop();
+        if (!stopped) throw new Error(t("cashier.errors.tableChargesFinalize"));
+        if (selectedOrder) await selectOrderById(selectedOrder.id);
+      }
+      await fetchDiscountReasons();
+      if (!isDirectCheckoutMode && selectedOrder) {
+        const current = await fetchManagedOrderById(selectedOrder.id);
+        if (current.payments?.some((payment) => Number(payment.amount) > 0)) {
+          throw new Error(t("cashier.focBill.focBillPaid"));
+        }
+        const bill = await fetchOrderBill(selectedOrder.id, {
+          includeTax: billOptions.includeTax,
+          includeServiceCharge: billOptions.includeServiceCharge,
+        });
+        setFocPreviewAmount(bill.grandTotal);
+      } else {
+        setFocPreviewAmount(toMoney(Math.max(0, Number(orderTotal) - Number(tipAmount || 0))));
+      }
+      setLocalError(null);
+      setShowFocBill(true);
+    } catch (caught) {
+      setLocalError(caught instanceof Error ? caught.message : t("cashier.focBill.focBillFailed"));
+    }
+  };
+
+  const handleFocBill = async (compReasonId: string) => {
+    if (isCompingBill || confirmingPaymentRef.current) return;
+    setIsCompingBill(true);
+    setLocalError(null);
+    setNotice(null);
+    try {
+      const reason = discountReasons.find((item) => item.id === compReasonId && item.isActive !== false);
+      if (!reason) throw new Error(t("cashier.focBill.focBillNoReason"));
+      const context = await requireCashierContext();
+      let orderId = isDirectCheckoutMode ? undefined : selectedOrder?.id;
+      let orderNumber = isDirectCheckoutMode ? undefined : selectedOrder?.orderNumber;
+
+      // Quick carts have no persisted lines to comp. Save them as a draft first,
+      // using the same line path as Send KDS, then continue with the saved bill.
+      if (isDirectCheckoutMode && !orderId) {
+        const created = await createOrder({
+          tenantId: context.tenantId,
+          locationId: context.locationId,
+          salesChannel: "POS",
+          serviceType: toApiServiceType(activeServiceType === "TABLE" ? "DINE_IN" : activeServiceType),
+          status: "DRAFT",
+          subtotal: "0.0000",
+          totalDiscount: "0.0000",
+          totalTax: "0.0000",
+          grandTotal: "0.0000",
+          idempotencyKey: `cashier-foc-${Date.now()}`,
+        });
+        orderId = created.id;
+        orderNumber = created.orderNumber;
+        try {
+          for (const line of activeOrderLines) {
+            if (isFeeLine(line)) {
+              await addExtraFeeLine({ orderId }, feeOf(line));
+              continue;
+            }
+            const variant = variantById[line.variantId];
+            const product = variant ? productById[variant.productId] : undefined;
+            if (!product) throw new Error(t("cashier.focBill.focBillFailed"));
+            await addProductToOrder(orderId, product, line.variantId, Number(line.quantity || 1), {
+              refreshLines: false,
+              modifiers: chosenOf(line.selectedModifiers),
+              unitPrice: line.priceOverride,
+              hostessId: line.hostessId,
+              note: line.note,
+            });
+          }
+        } catch (caught) {
+          // A failed conversion must not leave a second, partial sale behind.
+          try {
+            await deleteManagedOrder(orderId);
+            clearOrderSelection();
+          } catch {
+            setIsDirectCheckoutMode(false);
+            setDirectCartLines([]);
+            await selectOrderById(orderId).catch(() => undefined);
+            throw new Error(t("cashier.focBill.focBillPartialSave"));
+          }
+          throw caught;
+        }
+        setIsDirectCheckoutMode(false);
+        setDirectCartLines([]);
+      }
+      if (!orderId) throw new Error(t("cashier.focBill.focBillEmpty"));
+
+      const fresh = await fetchManagedOrderById(orderId);
+      if (isSettledSalesOrder(fresh)) throw new Error(t("cashier.errors.orderAlreadyPaid"));
+      if (fresh.payments?.some((payment) => Number(payment.amount) > 0)) {
+        throw new Error(t("cashier.focBill.focBillPaid"));
+      }
+      await selectOrderById(orderId);
+      const result = await fetchManagedOrderLines(orderId, { page: 1, limit: 200 });
+      const allLines = [...result.lines];
+      for (let nextPage = 2; nextPage <= result.totalPages; nextPage += 1) {
+        const next = await fetchManagedOrderLines(orderId, { page: nextPage, limit: 200 });
+        allLines.push(...next.lines);
+      }
+      const chargeable = allLines.filter((line) =>
+        !line.voidedAt && !["VOIDED", "COMPED"].includes(String(line.status || "").toUpperCase())
+      );
+      const comped = allLines.filter((line) =>
+        !line.voidedAt && String(line.status || "").toUpperCase() === "COMPED"
+      );
+      if (!chargeable.length && !comped.length) throw new Error(t("cashier.focBill.focBillEmpty"));
+      if (comped.some((line) => line.compReasonId && line.compReasonId !== compReasonId)) {
+        throw new Error(t("cashier.focBill.focBillReasonMismatch"));
+      }
+      const billQuery = {
+        includeTax: billOptions.includeTax,
+        includeServiceCharge: billOptions.includeServiceCharge,
+      };
+      const before = await fetchOrderBill(orderId, billQuery);
+      if (focPreviewAmount !== null && Math.abs(Number(before.grandTotal) - Number(focPreviewAmount)) > 0.009) {
+        setFocPreviewAmount(before.grandTotal);
+        throw new Error(t("cashier.focBill.focBillChanged"));
+      }
+      for (const line of chargeable) {
+        await compOrderLine(orderId, line.id, { compReasonId });
+      }
+      const after = await fetchOrderBill(orderId, billQuery);
+      if (!Number.isFinite(Number(after.grandTotal)) || Math.abs(Number(after.grandTotal)) > 0.009) {
+        throw new Error(t("cashier.focBill.focBillNotZero"));
+      }
+      if (!isDirectCheckoutMode && selectedOrderSession && isPrimaryTableOrder) {
+        await checkoutTableSession(selectedOrderSession.id, {
+          posSessionId: context.posSessionId,
+          payments: [],
+          ...billQuery,
+        }, true);
+      } else {
+        await settleOrder(orderId, {
+          posSessionId: context.posSessionId,
+          payments: [],
+          ...billQuery,
+        }, true);
+      }
+
+      let printError: string | null = null;
+      try {
+        const amount = Number(before.grandTotal) || 0;
+        await printer.printReceipt({
+          title: t("cashier.focBill.button"),
+          place: "CHECKOUT",
+          area: "BAR",
+          showLogo: true,
+          showPrices: true,
+          receiptId: orderNumber,
+          ...receiptParty(true),
+          facts: [{ label: t("cashier.focBill.focBillReason"), value: reason.name }],
+          lines: printableLines(allLines),
+          subtotal: before.subtotal,
+          ...(Number(before.totalDiscount) > 0 ? { discount: before.totalDiscount } : {}),
+          ...(showTaxBar && Number(before.totalTax) > 0 ? { tax: before.totalTax } : {}),
+          ...(Number(before.serviceCharge) > 0 ? { serviceCharge: before.serviceCharge } : {}),
+          amounts: amount > 0 ? [{ label: t("cashier.focBill.button"), amount: (-amount).toFixed(4) }] : [],
+          total: "0.0000",
+        });
+      } catch (caught) {
+        printError = caught instanceof Error ? caught.message : t("receipt.printFailed");
+      }
+
+      setShowFocBill(false);
+      setFocPreviewAmount(null);
+      clearBillAdjustments(orderId);
+      if (!isDirectCheckoutMode && activeTableId && selectedOrder && !isPrimaryTableOrder) {
+        const nextIds = tableOrderIds.filter((id) => id !== orderId);
+        clearBillAdjustments(orderId);
+        writeTableOrderIds(activeTableId, nextIds);
+        setTableOrderIds(nextIds);
+        if (nextIds.length > 0) {
+          await selectOrderById(nextIds[nextIds.length - 1]);
+          await refreshMultiOrderLines(nextIds);
+          setSearchParams({ view: "menu" });
+          setNotice(t("cashier.focBill.focBillDone"));
+          if (printError) setLocalError(printError);
+          return;
+        }
+      }
+      if (!isDirectCheckoutMode && selectedOrderSession && isPrimaryTableOrder) {
+        await releasePaidTable(selectedOrderSession.tableId, selectedOrderSession.id);
+        if (activeTableId) clearTableOrderIds(activeTableId);
+      }
+      await resetWorkspaceAfterTransaction(t("cashier.focBill.focBillDone"));
+      if (printError) setLocalError(printError);
+    } catch (caught) {
+      setLocalError(caught instanceof Error ? caught.message : t("cashier.focBill.focBillFailed"));
+    } finally {
+      setIsCompingBill(false);
+    }
+  };
+
   const handleCheckout = async () => {
     if (confirmingPaymentRef.current) return;
     // Pickup, delivery and take-away orders ask for the guest's details once
@@ -3525,13 +3751,57 @@ export function CashierPage() {
       await changeTableSeating(session.id, change);
       setSeatingMode(null);
       if (change.kind === "move") {
+        const fromTable = tableNumber(session.tableId);
+        const toTable = tableNumber(change.tableId);
         // This till's extra orders for the table go with the guests.
         writeTableOrderIds(change.tableId, readTableOrderIds(session.tableId));
         clearTableOrderIds(session.tableId);
         if (activeTableId) setActiveTableId(change.tableId);
         setNotice(
-          t("cashier.seating.moved", { table: tableNumber(change.tableId) })
+          t("cashier.seating.moved", { table: toTable })
         );
+        const sentLines = printableLines(
+          displayOrderLines.filter((line) =>
+            !isPendingKdsLine(line) && !line.voidedAt && !isFeeLine(line)
+          )
+        );
+        if (sentLines.length) {
+          try {
+            const title = t("cashier.seating.kdsMoveTitle");
+            const listed = locationId
+              ? await listStations({ page: 1, limit: 100, locationId })
+              : { stations: [] };
+            const printPlan = await printer.printKitchen(
+              {
+                title,
+                firedAt: new Date().toISOString(),
+                orderRef: selectedOrder?.orderNumber || session.salesOrderId,
+                place: t("cashier.seating.kdsMovePlace", { table: toTable }),
+                placeDetail: t("cashier.seating.kdsMoveFrom", { table: fromTable }),
+                lines: sentLines.map((line) => ({
+                  ...line,
+                  remarks: [title, line.remarks].filter(Boolean).join(" - "),
+                })),
+                ...receiptParty(),
+                tableOrRoom: toTable,
+              },
+              listed.stations.map((station) => ({
+                id: station.id,
+                name: station.name,
+                printerIds: station.printerIds,
+                categoryIds: station.routingRules.categoryIds,
+              })),
+              { requireStationRouting: true }
+            );
+            setLocalError(kitchenPlanMessage(printPlan, t));
+          } catch (printError) {
+            setLocalError(
+              printError instanceof Error
+                ? printError.message
+                : t("cashier.errors.kdsFailed")
+            );
+          }
+        }
         return;
       }
       if (change.kind === "merge") {
@@ -3836,6 +4106,18 @@ export function CashierPage() {
         />
       ) : null}
 
+      {showFocBill ? (
+        <FocBillDialog
+          amount={focPreviewAmount || toMoney(Math.max(0, Number(orderTotal) - Number(tipAmount || 0)))}
+          room={isDirectCheckoutMode ? t("cashier.focBill.currentOrder") : selectedOrder?.orderNumber || t("cashier.focBill.currentOrder")}
+          reasons={discountReasons}
+          tr={(key, options) => t(`cashier.focBill.${key}`, options)}
+          isBusy={isCompingBill}
+          onConfirm={(reasonId) => void handleFocBill(reasonId)}
+          onClose={() => { setShowFocBill(false); setFocPreviewAmount(null); }}
+        />
+      ) : null}
+
       {hostessFor ? (
         <HostessPicker
           serviceName={hostessFor.product.name}
@@ -3986,6 +4268,12 @@ export function CashierPage() {
                 error: billOptions.error,
                 onChange: chooseBillOption,
               }}
+              focBill={canTakePayment ? {
+                disabled: isLoading || isPosSessionLoading || isConfirmingPayment || billOptions.isLoading ||
+                  Boolean(billOptions.error) || (!isDirectCheckoutMode && isSettledSalesOrder(selectedOrder)) ||
+                  !activeOrderLines.length || requiresTableAssignment || splitTenders.length > 0,
+                onClick: () => void handleOpenFocBill(),
+              } : undefined}
               isSplitMode={isSplitMode}
               splitTenders={splitTenders}
               isLoading={isLoading || isPosSessionLoading || isConfirmingPayment || billOptions.isLoading || Boolean(billOptions.error)}

@@ -13,6 +13,7 @@ vi.mock("../shiftApi", () => ({ money: (value: number) => String(value) }));
 const summary = {
   sessionId: "s",
   registerName: "Till 1",
+  locationName: "Main Branch",
   cashierName: "Aye Aye",
   openedAt: "2026-11-03T18:00:00",
   closedAt: null,
@@ -31,6 +32,27 @@ const summary = {
 };
 
 describe("ShiftReport", () => {
+  it("shows the register and location", () => {
+    render(<ShiftReport summary={summary} />);
+    expect(screen.getByText("shift.till")).toBeInTheDocument();
+    expect(screen.getByText("Till 1")).toBeInTheDocument();
+    expect(screen.getByText("shift.location")).toBeInTheDocument();
+    expect(screen.getByText("Main Branch")).toBeInTheDocument();
+  });
+  it("shows total discount directly beneath Sales, including a reported zero", () => {
+    const { rerender } = render(<ShiftReport summary={{ ...summary, totalDiscount: 2500 }} />);
+    const sales = screen.getByText("shift.sales").parentElement;
+    expect(sales?.nextElementSibling).toHaveTextContent("shift.totalDiscount");
+    expect(sales?.nextElementSibling).toHaveTextContent("2500");
+
+    rerender(<ShiftReport summary={{ ...summary, totalDiscount: 0 }} />);
+    expect(screen.getByText("shift.totalDiscount").parentElement).toHaveTextContent("0");
+  });
+
+  it("shows an unknown discount as a dash when the API omits it", () => {
+    render(<ShiftReport summary={summary} />);
+    expect(screen.getByText("shift.totalDiscount").parentElement).toHaveTextContent("—");
+  });
   it("lists each group with its items and total", () => {
     render(
       <ShiftReport

@@ -14,7 +14,8 @@ export function shiftSlip(summary: ShiftSummary): SaleReceipt {
     paidAt: summary.closedAt || undefined,
     cashier: summary.cashierName || undefined,
     facts: [
-      { label: "POS device", value: summary.registerName },
+      { label: "POS Register", value: summary.registerName },
+      ...(summary.locationName ? [{ label: "Location", value: summary.locationName }] : []),
       { label: "Opened", value: formatPrintDate(summary.openedAt) },
       { label: "Closed", value: summary.closedAt ? formatPrintDate(summary.closedAt) : "Still open" },
       { label: "Sales", value: `${summary.salesCount} ${summary.salesCount === 1 ? "bill" : "bills"}` },
@@ -52,6 +53,9 @@ export function shiftSlip(summary: ShiftSummary): SaleReceipt {
       : undefined,
     amounts: [
       { label: "Sales", amount: String(summary.totalSales) },
+      ...(summary.totalDiscount != null
+        ? [{ label: "Total discount", amount: String(summary.totalDiscount) }]
+        : []),
       { label: "Refunds", amount: String(-Math.abs(summary.totalRefunds)) },
       ...(summary.tipAmount
         ? [{ label: "Tips", amount: String(summary.tipAmount) }]

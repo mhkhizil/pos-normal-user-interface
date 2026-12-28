@@ -58,6 +58,14 @@ describe("RoomOrderAlerts", () => {
     expect(window.localStorage.getItem("print-tablet-orders")).toBe("true");
   });
 
+  it("hides the floating printing control on sales orders while keeping alerts", async () => {
+    window.localStorage.setItem("print-tablet-orders", "false");
+    render(<RoomOrderAlerts enabled showPrintSettings={false} printKitchen={vi.fn()} />);
+
+    expect(await screen.findByText(/roomOrders.newOrder/)).toBeInTheDocument();
+    expect(screen.queryByText("roomOrders.printSettings")).not.toBeInTheDocument();
+  });
+
   it("alerts staff and prints the ticket once on the printing terminal", async () => {
     window.localStorage.setItem("print-tablet-orders", "true");
     const printKitchen = vi.fn().mockResolvedValue([]);

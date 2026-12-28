@@ -1,5 +1,20 @@
 const UUID_LIKE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** A whole-bill FOC has one recorded comp reason on every non-voided item. */
+export function isFullyCompedOrder(
+  order: { id: string; status?: string; grandTotal?: string; payments?: unknown[] },
+  lines: { salesOrderId: string; status?: string; voidedAt?: string; compReasonId?: string }[]
+): boolean {
+  if (String(order.status || "").toUpperCase() !== "COMPLETED" ||
+      Number(order.grandTotal) !== 0 || order.payments?.length ||
+      lines.some((line) => line.salesOrderId !== order.id)) return false;
+  const activeLines = lines.filter((line) =>
+    !line.voidedAt && String(line.status || "").toUpperCase() !== "VOIDED"
+  );
+  const reasonId = activeLines[0]?.compReasonId?.trim();
+  return Boolean(reasonId) && activeLines.every((line) => line.compReasonId?.trim() === reasonId);
+}
+
 export function formatPosQuantity(value: unknown): string {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return "0";

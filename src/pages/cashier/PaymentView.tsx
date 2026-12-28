@@ -41,6 +41,7 @@ interface PaymentViewProps {
     error?: string;
     onChange: (field: "includeTax" | "includeServiceCharge", value: boolean) => void;
   };
+  focBill?: { disabled: boolean; onClick: () => void };
   isSplitMode: boolean;
   splitTenders: SplitPaymentTenderDTO[];
   isLoading?: boolean;
@@ -143,6 +144,7 @@ export function PaymentView({
   total,
   breakdown,
   billOptions,
+  focBill,
   isSplitMode,
   splitTenders,
   isLoading,
@@ -351,6 +353,17 @@ export function PaymentView({
                 ))}
                 <p className="px-1 pb-1 text-xs text-slate-400">{t("cashier.payment.optionsHint")}</p>
               </fieldset>
+            ) : null}
+            {focBill ? (
+              <Button
+                fullWidth
+                variant="secondary"
+                className="mt-2"
+                disabled={focBill.disabled}
+                onClick={focBill.onClick}
+              >
+                {t("cashier.focBill.button")}
+              </Button>
             ) : null}
             {billOptions.isLoading ? <p role="status" className="mt-2 text-xs text-blue-200">{t("cashier.payment.updatingBill")}</p> : null}
             {billOptions.error ? <p role="alert" className="mt-2 text-xs text-red-300">{t("cashier.payment.billOptionsError")}</p> : null}

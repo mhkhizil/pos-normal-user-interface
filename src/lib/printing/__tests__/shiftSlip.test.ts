@@ -6,6 +6,7 @@ import { shiftSlip } from "../shiftSlip";
 const summary = {
   sessionId: "shift-1",
   registerName: "Front desk",
+  locationName: "Main Branch",
   cashierName: "Ma Aye",
   openedAt: "2026-10-07T08:00:00",
   closedAt: "2026-10-07T16:00:00",
@@ -14,6 +15,7 @@ const summary = {
   actualClosingCash: null,
   cashVariance: null,
   totalSales: 70000,
+  totalDiscount: 2500,
   totalRefunds: 5000,
   netTotal: 65000,
   salesCount: 4,
@@ -71,6 +73,7 @@ describe("the shift report slip", () => {
     const slip = shiftSlip({
       sessionId: "shift-1",
       registerName: "Front desk",
+      locationName: "Main Branch",
       cashierName: "Ma Aye",
       openedAt: "2026-10-07T08:00:00",
       closedAt: "2026-10-07T16:00:00",
@@ -79,6 +82,7 @@ describe("the shift report slip", () => {
       actualClosingCash: null,
       cashVariance: null,
       totalSales: 70000,
+      totalDiscount: 2500,
       totalRefunds: 5000,
       netTotal: 65000,
       salesCount: 4,
@@ -90,12 +94,14 @@ describe("the shift report slip", () => {
     const text = buildSaleReceiptLines({ ...slip, currency: "MMK" }).join("\n");
 
     expect(text).toContain("SHIFT REPORT");
-    expect(text).toMatch(/POS device\s+Front desk/);
+    expect(text).toMatch(/POS Register\s+Front desk/);
+    expect(text).toMatch(/Location\s+Main Branch/);
     expect(text).toMatch(/Cashier\s+Ma Aye/);
     expect(text).toMatch(/Opened\s+07 Oct 2026 08:00/);
     expect(text).toMatch(/Closed\s+07 Oct 2026 16:00/);
     expect(text).toMatch(/Sales\s+4 bills/);
     expect(text).toMatch(/Sales\s+70,000/);
+    expect(text).toMatch(/Total discount\s+2,500/);
     expect(text).toMatch(/Refunds\s+-5,000/);
     expect(text).toMatch(/NET\s+65,000/);
     expect(text).toMatch(/Cash \(3\)\s+40,000/);

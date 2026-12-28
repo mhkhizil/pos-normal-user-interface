@@ -202,7 +202,8 @@ interface UseCashierReturn {
   openTableSession: (payload: OpenTableSessionDTO) => Promise<TableSession>;
   checkoutTableSession: (
     sessionId: string,
-    payload: TableSessionCheckoutDTO
+    payload: TableSessionCheckoutDTO,
+    allowZeroPaymentForFoc?: boolean
   ) => Promise<TableSession>;
   fireToKds: (payload: FireKdsDTO) => Promise<Record<string, unknown>>;
   getLatestSessionByTableId: (tableId: string) => TableSession | undefined;
@@ -1327,11 +1328,11 @@ export function useCashier(): UseCashierReturn {
   );
 
   const checkoutTableSession = useCallback(
-    async (sessionId: string, payload: TableSessionCheckoutDTO) => {
+    async (sessionId: string, payload: TableSessionCheckoutDTO, allowZeroPaymentForFoc = false) => {
       setIsLoading(true);
       clearError();
       try {
-        const session = await cashierService.checkoutTableSession(sessionId, payload);
+        const session = await cashierService.checkoutTableSession(sessionId, payload, allowZeroPaymentForFoc);
         const [tables, sessions] = await Promise.all([
           cashierService.getDiningTables({ page: 1, limit: 200 }),
           cashierService.getTableSessions({ page: 1, limit: 200 }),

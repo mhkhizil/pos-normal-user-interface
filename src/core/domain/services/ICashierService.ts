@@ -152,7 +152,8 @@ export interface ICashierService {
   ): Promise<SalesOrderLine>;
   checkoutTableSession(
     sessionId: string,
-    payload: TableSessionCheckoutDTO
+    payload: TableSessionCheckoutDTO,
+    allowZeroPaymentForFoc?: boolean
   ): Promise<TableSession>;
   fireToKds(payload: FireKdsDTO): Promise<Record<string, unknown>>;
   getDiscountReasons(activeOnly?: boolean): Promise<AdjustmentReason[]>;

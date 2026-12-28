@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   stopTableCharges: vi.fn(),
   addProductToTableSession: vi.fn(),
   createOrder: vi.fn(),
+  addProductToOrder: vi.fn(),
   updateOrderLine: vi.fn(),
   splitOrderLine: vi.fn(),
   removeOrderLine: vi.fn(),
@@ -44,7 +45,9 @@ const mocks = vi.hoisted(() => ({
   selectOrderById: vi.fn(),
   updateDiningTableStatus: vi.fn(),
   updateTableSessionState: vi.fn(),
+  changeTableSeating: vi.fn(),
   fetchManagedOrderLines: vi.fn(),
+  fetchManagedOrderById: vi.fn(),
   addManagedOrderLine: vi.fn(),
   deleteManagedOrderLine: vi.fn(),
   updateManagedOrder: vi.fn(),
@@ -57,8 +60,10 @@ const mocks = vi.hoisted(() => ({
   fetchOrderBill: vi.fn(),
   loadHostesses: vi.fn(),
   settleOrder: vi.fn(),
+  compOrderLine: vi.fn(),
   processCheckout: vi.fn(),
   getLatestSessionByTableId: vi.fn(),
+  discountReasons: [] as Array<{ id: string; name: string; isActive: boolean }>,
   categoryTree: [] as Array<{
     id: string;
     name: string;
@@ -316,12 +321,13 @@ vi.mock("@/core/presentation/hooks/useCashier", () => ({
     openTableSession: mocks.openTableSession,
     checkoutTableSession: mocks.checkoutTableSession,
     updateTableSessionState: mocks.updateTableSessionState,
+    changeTableSeating: mocks.changeTableSeating,
     fireToKds: mocks.fireToKds,
     getLatestSessionByTableId: mocks.getLatestSessionByTableId,
     selectOrder: vi.fn(),
     selectOrderById: mocks.selectOrderById,
     createOrder: mocks.createOrder,
-    addProductToOrder: vi.fn(),
+    addProductToOrder: mocks.addProductToOrder,
     updateOrderLine: mocks.updateOrderLine,
     splitOrderLine: mocks.splitOrderLine,
     removeOrderLine: mocks.removeOrderLine,
@@ -330,7 +336,7 @@ vi.mock("@/core/presentation/hooks/useCashier", () => ({
     pickupCounterOrder: mocks.pickupCounterOrder,
     processCheckout: mocks.processCheckout,
     voidCheckout: mocks.voidCheckout,
-    discountReasons: [],
+    discountReasons: mocks.discountReasons,
     fetchDiscountReasons: vi.fn().mockResolvedValue(undefined),
     resolveTableWarning: vi.fn().mockReturnValue(null),
     clearOrderSelection: vi.fn(),
@@ -340,12 +346,14 @@ vi.mock("@/core/presentation/hooks/useCashier", () => ({
 
 vi.mock("@/core/presentation/hooks/useSalesOrderManagement", () => ({
   useSalesOrderManagement: () => ({
+    fetchOrderById: mocks.fetchManagedOrderById,
     fetchOrderLines: mocks.fetchManagedOrderLines,
     addOrderLine: mocks.addManagedOrderLine,
     deleteOrderLine: mocks.deleteManagedOrderLine,
     updateOrder: mocks.updateManagedOrder,
     deleteOrder: mocks.deleteManagedOrder,
     fetchOrderBill: mocks.fetchOrderBill,
+    compOrderLine: mocks.compOrderLine,
     settleOrder: mocks.settleOrder,
   }),
 }));
@@ -385,6 +393,7 @@ describe("CashierPage integration", () => {
     vi.clearAllMocks();
     mocks.approve.mockResolvedValue({ token: "approval-token" });
     mocks.categoryTree = [];
+    mocks.discountReasons = [];
     window.localStorage.clear();
     selectedOrderLinesState = [orderLine];
     selectedOrderState = order;
@@ -415,6 +424,7 @@ describe("CashierPage integration", () => {
       limit: 100,
       totalPages: 1,
     });
+    mocks.fetchManagedOrderById.mockResolvedValue(order);
     mocks.fetchPosRegisters.mockResolvedValue([
       {
         id: "register-1",
@@ -498,6 +508,205 @@ describe("CashierPage integration", () => {
       grandTotal: query.includeTax ? "10.5000" : "10.0000",
     }));
     mocks.openTableSession.mockResolvedValue(session);
+  });
+
+  it("comps a whole cashier bill with a reason and closes it without payment", async () => {
+    mocks.discountReasons = [{ id: "reason-foc", name: "Guest apology", isActive: true }];
+    mocks.fetchManagedOrderLines.mockResolvedValue({
+      lines: [orderLine], total: 1, page: 1, limit: 200, totalPages: 1,
+    });
+    mocks.compOrderLine.mockResolvedValue({ ...orderLine, status: "COMPED", compReasonId: "reason-foc" });
+    mocks.fetchOrderBill.mockImplementation(async () => ({
+      orderId: "order-1",
+      subtotal: "10.0000",
+      totalDiscount: mocks.compOrderLine.mock.calls.length ? "10.0000" : "0.0000",
+      addedTax: "0.0000",
+      totalTax: "0.0000",
+      serviceCharge: "0.0000",
+      serviceChargeTax: "0.0000",
+      grandTotal: mocks.compOrderLine.mock.calls.length ? "0.0000" : "10.0000",
+    }));
+
+    render(
+      <MemoryRouter initialEntries={["/cashier?view=pay"]}>
+        <CashierPage />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByRole("button", { name: "cashier.payment.options" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "cashier.focBill.button" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Guest apology" }));
+    fireEvent.click(screen.getByRole("button", { name: "cashier.focBill.focBillConfirm" }));
+
+    await waitFor(() => expect(mocks.compOrderLine).toHaveBeenCalledWith(
+      "order-1", "line-1", { compReasonId: "reason-foc" }
+    ));
+    await waitFor(() => expect(mocks.checkoutTableSession).toHaveBeenCalledWith(
+      "session-1", expect.objectContaining({ payments: [] }), true
+    ));
+    expect(mocks.printReceipt).toHaveBeenCalledWith(expect.objectContaining({
+      total: "0.0000",
+      facts: [{ label: "cashier.focBill.focBillReason", value: "Guest apology" }],
+    }));
+  });
+
+  it("saves a quick cart before comping every item and settles it at zero", async () => {
+    selectedOrderState = null;
+    selectedOrderLinesState = [];
+    activeServiceTypeState = "TAKE_AWAY";
+    tableSessionsState = [];
+    diningTablesState = [];
+    mocks.discountReasons = [{ id: "reason-foc", name: "Staff treat", isActive: true }];
+    const savedOrder = { ...order, id: "direct-foc", orderNumber: "POS-FOC", serviceType: "TAKE_AWAY" };
+    mocks.createOrder.mockImplementation(async () => {
+      selectedOrderState = savedOrder;
+      return savedOrder;
+    });
+    mocks.addProductToOrder.mockResolvedValue(orderLine);
+    mocks.selectOrderById.mockImplementation(async () => {
+      selectedOrderState = savedOrder;
+      return savedOrder;
+    });
+    mocks.fetchManagedOrderLines.mockResolvedValue({
+      lines: [orderLine], total: 1, page: 1, limit: 200, totalPages: 1,
+    });
+    mocks.compOrderLine.mockResolvedValue({ ...orderLine, status: "COMPED" });
+    mocks.fetchOrderBill.mockImplementation(async () => ({
+      orderId: "direct-foc", subtotal: "10.0000", totalDiscount: "0.0000",
+      addedTax: "0.0000", totalTax: "0.0000", serviceCharge: "0.0000",
+      serviceChargeTax: "0.0000",
+      grandTotal: mocks.compOrderLine.mock.calls.length ? "0.0000" : "10.0000",
+    }));
+    mocks.settleOrder.mockResolvedValue({ orderId: "direct-foc", status: "COMPLETED" });
+
+    render(<MemoryRouter initialEntries={["/cashier?view=menu"]}><CashierPage /></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", { name: "cashier.newOrder" }));
+    await screen.findByText("cashier.orderPanel.cartStarted");
+    fireEvent.click(screen.getByRole("button", { name: /Coffee/ }));
+    expect(screen.queryByRole("button", { name: "cashier.focBill.button" })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "cashier.payNow" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "cashier.focBill.button" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "cashier.focBill.button" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Staff treat" }));
+    fireEvent.click(screen.getByRole("button", { name: "cashier.focBill.focBillConfirm" }));
+
+    expect(await screen.findByText("cashier.focBill.focBillChanged")).toBeInTheDocument();
+    expect(mocks.compOrderLine).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "cashier.focBill.focBillConfirm" }));
+
+    await waitFor(() => expect(mocks.createOrder).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.addProductToOrder).toHaveBeenCalledWith(
+      "direct-foc", expect.objectContaining({ id: "product-1" }), "variant-1", 1,
+      expect.objectContaining({ refreshLines: false })
+    ));
+    await waitFor(() => expect(mocks.compOrderLine).toHaveBeenCalledWith(
+      "direct-foc", "line-1", { compReasonId: "reason-foc" }
+    ));
+    await waitFor(() => expect(mocks.settleOrder).toHaveBeenCalledWith(
+      "direct-foc", expect.objectContaining({ payments: [] }), true
+    ));
+    expect(mocks.processCheckout).not.toHaveBeenCalled();
+  });
+
+  it("does not comp a cashier bill that already has a payment", async () => {
+    mocks.discountReasons = [{ id: "reason-foc", name: "Guest apology", isActive: true }];
+    mocks.fetchManagedOrderById.mockResolvedValue({
+      ...order,
+      payments: [{ methodName: "Cash", amount: "5.0000" }],
+    });
+    render(<MemoryRouter initialEntries={["/cashier?view=pay"]}><CashierPage /></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole("button", { name: "cashier.focBill.button" }));
+    expect(await screen.findByText("cashier.focBill.focBillPaid")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(mocks.compOrderLine).not.toHaveBeenCalled();
+    expect(mocks.checkoutTableSession).not.toHaveBeenCalled();
+  });
+
+  it("can finish a bill whose lines were already comped before checkout failed", async () => {
+    const alreadyComped = { ...orderLine, status: "COMPED", compReasonId: "reason-foc" };
+    selectedOrderLinesState = [alreadyComped];
+    mocks.discountReasons = [{ id: "reason-foc", name: "FOC", isActive: true }];
+    mocks.fetchManagedOrderLines.mockResolvedValue({
+      lines: [alreadyComped], total: 1, page: 1, limit: 200, totalPages: 1,
+    });
+    mocks.fetchOrderBill.mockResolvedValue({
+      orderId: "order-1", subtotal: "0.0000", totalDiscount: "0.0000",
+      addedTax: "0.0000", totalTax: "0.0000", serviceCharge: "0.0000",
+      serviceChargeTax: "0.0000", grandTotal: "0.0000",
+    });
+
+    render(<MemoryRouter initialEntries={["/cashier?view=pay"]}><CashierPage /></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", { name: "cashier.focBill.button" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "FOC" }));
+    fireEvent.click(screen.getByRole("button", { name: "cashier.focBill.focBillConfirm" }));
+
+    await waitFor(() => expect(mocks.checkoutTableSession).toHaveBeenCalledWith(
+      "session-1", expect.objectContaining({ payments: [] }), true
+    ));
+    expect(mocks.compOrderLine).not.toHaveBeenCalled();
+  });
+
+  it("leaves a cashier bill open when charges remain after FOC", async () => {
+    mocks.discountReasons = [{ id: "reason-foc", name: "Guest apology", isActive: true }];
+    mocks.fetchManagedOrderLines.mockResolvedValue({
+      lines: [orderLine], total: 1, page: 1, limit: 200, totalPages: 1,
+    });
+    mocks.compOrderLine.mockResolvedValue({ ...orderLine, status: "COMPED" });
+    render(<MemoryRouter initialEntries={["/cashier?view=pay"]}><CashierPage /></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole("button", { name: "cashier.focBill.button" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Guest apology" }));
+    fireEvent.click(screen.getByRole("button", { name: "cashier.focBill.focBillConfirm" }));
+
+    await waitFor(() => expect(mocks.compOrderLine).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("cashier.focBill.focBillNotZero")).toBeInTheDocument();
+    expect(mocks.checkoutTableSession).not.toHaveBeenCalled();
+    expect(mocks.settleOrder).not.toHaveBeenCalled();
+  });
+
+  it("prints a routed table-move slip for sent items without firing them again", async () => {
+    selectedOrderState = { ...order, serviceType: "TABLE" };
+    salesOrdersState = [selectedOrderState];
+    diningTablesState = [table, { ...table, id: "table-2", tableNumber: "T2", status: "AVAILABLE" }];
+    selectedOrderLinesState = [{
+      ...orderLine,
+      productName: "Coffee",
+      note: "No ice",
+      status: "FIRED",
+      firedAt: "2026-10-23T10:00:00.000Z",
+    }];
+    mocks.changeTableSeating.mockResolvedValue({ ...session, tableId: "table-2" });
+    mocks.listStations.mockResolvedValue({ stations: [{
+      id: "station-drinks", name: "Bar", printerIds: ["printer-bar"],
+      routingRules: { categoryIds: ["cat-drinks"] },
+    }] });
+
+    render(<MemoryRouter initialEntries={["/cashier?view=menu"]}><CashierPage /></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", { name: /cashier\.billOptions\.titleWithTable/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "cashier.seating.changeTable" }));
+    fireEvent.click(screen.getByRole("button", { name: /T2/ }));
+
+    await waitFor(() => expect(mocks.printKitchen).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "cashier.seating.kdsMoveTitle",
+        place: "cashier.seating.kdsMovePlace",
+        placeDetail: "cashier.seating.kdsMoveFrom",
+        tableOrRoom: "T2",
+        lines: [expect.objectContaining({
+          name: "Coffee",
+          remarks: "cashier.seating.kdsMoveTitle - No ice",
+        })],
+      }),
+      [expect.objectContaining({ id: "station-drinks" })],
+      { requireStationRouting: true }
+    ));
+    expect(mocks.changeTableSeating).toHaveBeenCalledWith("session-1", { kind: "move", tableId: "table-2" });
+    expect(mocks.fireToKds).not.toHaveBeenCalled();
   });
 
   describe("board service tab counts", () => {

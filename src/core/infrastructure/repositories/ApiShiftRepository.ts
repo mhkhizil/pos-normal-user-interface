@@ -102,6 +102,7 @@ const toSummary = (response: unknown): ShiftSummary => {
   return {
     sessionId: String(body.sessionId || ""),
     registerName: String(body.registerName || ""),
+    locationName: body.locationName ? String(body.locationName) : undefined,
     cashierName: body.cashierName ? String(body.cashierName) : null,
     openedAt: String(body.openedAt || ""),
     closedAt: body.closedAt ? String(body.closedAt) : null,
@@ -110,6 +111,10 @@ const toSummary = (response: unknown): ShiftSummary => {
     actualClosingCash: moneyOrNull(body.actualClosingCash),
     cashVariance: moneyOrNull(body.cashVariance),
     totalSales: money(body.totalSales),
+    totalDiscount:
+      body.totalDiscount != null || totals.totalDiscount != null
+        ? money(body.totalDiscount ?? totals.totalDiscount)
+        : undefined,
     totalRefunds: money(body.totalRefunds),
     netTotal: money(body.netTotal),
     salesCount: Number(body.salesCount || 0),

@@ -65,6 +65,8 @@
     "topbarTitle": "Workspace",
     "topbarSubtitle": "Authenticated app shell",
     "signedInAs": "Signed in as",
+    "location": "Location",
+    "posRegister": "POS register",
     "fullAccessRole": "Full access",
     "userRole": "User",
     "userFallback": "User",
@@ -926,6 +928,9 @@
       "guests": "{{count}} guests",
       "seats": "{{count}} seats",
       "moved": "Moved to table {{table}}.",
+      "kdsMoveTitle": "TABLE MOVED",
+      "kdsMovePlace": "Table {{table}}",
+      "kdsMoveFrom": "Moved from table {{table}}",
       "combined": "Bills combined.",
       "joined": "Table {{table}} joined.",
       "released": "Table {{table}} released.",
@@ -1117,6 +1122,25 @@
       "sessionAlreadyOpen": "A POS session is already open.",
       "sessionRequired": "Open a POS session to continue.",
       "contextRefreshed": "POS context refreshed."
+    },
+    "focBill": {
+      "button": "FOC whole bill",
+      "currentOrder": "Current order",
+      "focBillTitle": "Give the whole bill away · {{room}}",
+      "focBillHint": "Every item will be recorded as FOC under the selected reason. The bill will close at 0 with no payment.",
+      "focBillAmount": "Given away",
+      "focBillNoReason": "No FOC reason is set up. Add one under Discount reasons.",
+      "focBillConfirm": "Comp the bill",
+      "focBillReason": "FOC reason",
+      "focBillDone": "Bill comped. Nothing is left to pay.",
+      "focBillFailed": "Unable to comp this bill.",
+      "focBillEmpty": "Add items before giving the bill away.",
+      "focBillPaid": "A bill with payments cannot be given away. Refund those payments first.",
+      "focBillNotZero": "The bill still has an amount due. Check its charges before closing.",
+      "focBillPartialSave": "A draft order was saved, but some items could not be added. Open that order and check its items before trying again.",
+      "focBillOtherOrders": "This table has other open orders. Give those orders FOC first, then give this bill FOC.",
+      "focBillChanged": "The bill amount changed. Check the new amount and confirm FOC again.",
+      "focBillReasonMismatch": "Some items were already given away for another reason. Select that same reason to finish this bill."
     },
     "productMenu": {
       "allCategories": "All",
@@ -1371,6 +1395,7 @@
     }
   },
   "salesOrders": {
+    "tableNumber": "Table {{number}}",
     "tabs": {
       "open": "Open",
       "completed": "Completed",
@@ -1405,12 +1430,15 @@
     "serviceCharge": "Service charge",
     "tip": "Tip",
     "paymentDetail": "Payment detail",
+    "foc": "FOC",
     "serviceFilters": {
       "all": "All",
       "dineIn": "Dine in",
       "takeAway": "Take away",
       "delivery": "Delivery",
-      "pickUp": "Pick up"
+      "pickUp": "Pick up",
+      "ktv": "KTV",
+      "spa": "SPA"
     },
     "total": "Total",
     "page": "Page {{page}} of {{totalPages}}",
@@ -1484,6 +1512,8 @@
     "reasonPlaceholder": "Defective product",
     "refundMethod": "Refund method",
     "posSession": "POS session",
+    "activeSession": "Current POS session",
+    "noActiveSession": "No active POS session",
     "orderStatus": "Order status",
     "subtotal": "Subtotal refund",
     "tax": "Tax refund",
@@ -2279,6 +2309,7 @@
     "nextPage": "Next page"
   },
   "shift": {
+    "totalDiscount": "Total discount",
     "groups": {
       "staffMeal": "Staff meal",
       "other": "Other",
@@ -2320,7 +2351,8 @@
     "askPrintNo": "No, don't print",
     "confirmBack": "Back",
     "done": "Done",
-    "till": "POS device",
+    "till": "POS Register",
+    "location": "Location",
     "cashier": "Cashier",
     "opened": "Opened",
     "closed": "Closed",

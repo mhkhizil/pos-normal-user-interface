@@ -130,7 +130,7 @@ export class TaxRate {
 export interface SalesOrderPlace {
   kind: "TABLE" | "KTV" | "SPA";
   number: string;
-  openedAt: string;
+  openedAt?: string;
   closedAt?: string | null;
   /** A room's In and Out as the cashier set them, printed beside the room charge. */
   manualInAt?: string | null;
@@ -171,7 +171,7 @@ export class SalesOrder {
   itemSummary?: string;
   /** The outlet the order was sold at; only on one order. */
   locationName?: string;
-  /** The table or room the bill was run up at, with when it opened and closed; only on one order. */
+  /** The table or room on the bill, when included by the order response. */
   place?: SalesOrderPlace | null;
   /** The payments on the bill with their method's name; only on one order. */
   payments?: SalesOrderPaymentSummary[];

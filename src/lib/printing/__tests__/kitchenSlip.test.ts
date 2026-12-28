@@ -134,6 +134,28 @@ describe("the kitchen slip", () => {
     expect(text).toContain("** DELETE **");
   });
 
+  it("formats a table-move notice with the Kitchen template and keeps the original item note", () => {
+    const template = defaultPrintTemplateSettings();
+    const slip: KitchenSlip = {
+      title: "TABLE MOVED",
+      stationName: "Bar",
+      orderRef: "SO-001",
+      place: "Table T2",
+      placeDetail: "Moved from table T1",
+      lines: [{ name: "Coffee", quantity: "1", remarks: "TABLE MOVED - No ice" }],
+      template,
+    };
+
+    const printed = buildKitchenSlipLines(slip).join("\n");
+    expect(printed).toContain("#TABLE MOVED");
+    expect(printed).toContain("Table T2");
+    expect(printed).toContain("Moved from table T1");
+    expect(printed).toContain("TABLE MOVED - No ice");
+
+    template.item.productRemarks = false;
+    expect(buildKitchenSlipLines(slip).join("\n")).not.toContain("TABLE MOVED - No ice");
+  });
+
   it("obeys the Kitchen template Modifiers switch", () => {
     const settings = defaultPrintTemplateSettings();
     const slip = {

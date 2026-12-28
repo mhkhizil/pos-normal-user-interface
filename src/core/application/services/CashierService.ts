@@ -456,11 +456,12 @@ export class CashierService implements ICashierService {
 
   async checkoutTableSession(
     sessionId: string,
-    payload: TableSessionCheckoutDTO
+    payload: TableSessionCheckoutDTO,
+    allowZeroPaymentForFoc = false
   ): Promise<TableSession> {
     if (!sessionId?.trim()) throw new Error("Session ID is required");
     if (!payload.posSessionId?.trim()) throw new Error("POS session is required");
-    if (!payload.payments.length) {
+    if (!payload.payments.length && !allowZeroPaymentForFoc) {
       throw new Error("At least one payment is required");
     }
     if (
@@ -473,9 +474,11 @@ export class CashierService implements ICashierService {
     ) {
       throw new Error("Every payment requires a method and positive amount");
     }
-    const methods = await this.getPaymentMethods();
-    PosPaymentCatalog.assertNoLocalFallbackPayments(payload.payments, methods);
-    PosPaymentCatalog.assertGuestCardPayments(payload.payments, methods);
+    if (payload.payments.length) {
+      const methods = await this.getPaymentMethods();
+      PosPaymentCatalog.assertNoLocalFallbackPayments(payload.payments, methods);
+      PosPaymentCatalog.assertGuestCardPayments(payload.payments, methods);
+    }
     return this.cashierRepository.checkoutTableSession(sessionId, payload);
   }
 

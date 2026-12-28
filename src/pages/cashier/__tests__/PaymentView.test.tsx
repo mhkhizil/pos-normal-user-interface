@@ -64,6 +64,20 @@ describe("PaymentView", () => {
     expect(onClosePay).not.toHaveBeenCalled();
   });
 
+  it("places the whole-bill FOC action beneath Options on the pay screen", () => {
+    const onFocBill = vi.fn();
+    renderPaymentView({
+      billOptions: { includeTax: true, includeServiceCharge: true, isLoading: false, onChange: vi.fn() },
+      focBill: { disabled: false, onClick: onFocBill },
+    });
+
+    const options = screen.getByRole("button", { name: "cashier.payment.options" });
+    const focBill = screen.getByRole("button", { name: "cashier.focBill.button" });
+    expect(options.parentElement?.querySelectorAll("button")[1]).toBe(focBill);
+    fireEvent.click(focBill);
+    expect(onFocBill).toHaveBeenCalledOnce();
+  });
+
   it("announces quote loading and failure and prevents changes while payment is submitting", () => {
     renderPaymentView({
       isLoading: true,

@@ -32,7 +32,8 @@ export interface ISalesOrderService {
   deleteSalesOrder(id: string): Promise<SalesOrder>;
   settleSalesOrder(
     id: string,
-    payload: SettleSalesOrderDTO
+    payload: SettleSalesOrderDTO,
+    allowZeroPaymentForFoc?: boolean
   ): Promise<SettleSalesOrderResultDTO>;
   previewSalesOrderEdit(
     id: string,

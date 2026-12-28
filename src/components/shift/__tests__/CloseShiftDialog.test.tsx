@@ -12,6 +12,10 @@ vi.mock("../useShiftPrinter", () => ({
   useShiftPrinter: () => mocks.printShift,
 }));
 
+vi.mock("@/core/presentation/hooks/usePosWorkspace", () => ({
+  usePosWorkspace: () => ({ activeLocationName: "Main Branch" }),
+}));
+
 vi.mock("../shiftApi", () => ({
   shiftApi: () => mocks,
   money: (value: number) => String(value),
@@ -60,6 +64,7 @@ describe("CloseShiftDialog", () => {
     render(<CloseShiftDialog sessionId="shift-1" title="shift.endShift" onClosed={onClosed} />);
 
     expect(await screen.findByText("Ma Aye")).toBeInTheDocument();
+    expect(screen.getByText("Main Branch")).toBeInTheDocument();
     expect(screen.getByText("65000")).toBeInTheDocument();
     expect(screen.getByText("shift.byPayment")).toBeInTheDocument();
     expect(screen.getByText("Cash")).toBeInTheDocument();
@@ -129,7 +134,10 @@ describe("CloseShiftDialog", () => {
     // The till asks for the report as soon as the shift is closed.
     fireEvent.click(await screen.findByRole("button", { name: "shift.askPrintYes" }));
 
-    await waitFor(() => expect(mocks.printShift).toHaveBeenCalledWith(closed));
+    await waitFor(() => expect(mocks.printShift).toHaveBeenCalledWith({
+      ...closed,
+      locationName: "Main Branch",
+    }));
     expect(browserPrint).not.toHaveBeenCalled();
   });
 

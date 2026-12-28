@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   CompSalesOrderLineDTO,
   CreateSalesOrderDTO,
@@ -44,7 +44,8 @@ interface UseSalesOrderManagementReturn {
   deleteOrder: (id: string) => Promise<SalesOrder>;
   settleOrder: (
     id: string,
-    payload: SettleSalesOrderDTO
+    payload: SettleSalesOrderDTO,
+    allowZeroPaymentForFoc?: boolean
   ) => Promise<SettleSalesOrderResultDTO>;
   previewOrderEdit: (
     id: string,
@@ -97,6 +98,7 @@ export function useSalesOrderManagement(): UseSalesOrderManagementReturn {
   const [orderLines, setOrderLines] = useState<SalesOrderLine[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const listRequest = useRef(0);
 
   const salesOrderService =
     container.resolve<ISalesOrderService>("salesOrderService");
@@ -118,11 +120,44 @@ export function useSalesOrderManagement(): UseSalesOrderManagementReturn {
 
   const fetchOrders = useCallback(
     async (params?: SalesOrderFilterDTO) => {
+      const request = ++listRequest.current;
       try {
         setIsLoading(true);
         clearError();
         const result = await salesOrderService.getSalesOrders(params);
         applyOrderList(result);
+        // List rows do not always include their table. Resolve only the missing
+        // dine-in places, without replacing the order the user has selected.
+        const missing = result.orders.filter((order) =>
+          ((order.serviceType === "DINE_IN" || order.serviceType === "TABLE") && !order.place) ||
+          (order.status === "DRAFT" && Number(order.grandTotal) === 0)
+        );
+        let next = 0;
+        const worker = async () => {
+          while (request === listRequest.current && next < missing.length) {
+            const order = missing[next++];
+            try {
+              const needsPlace = (order.serviceType === "DINE_IN" || order.serviceType === "TABLE") && !order.place;
+              const needsBill = order.status === "DRAFT" && Number(order.grandTotal) === 0;
+              const [detail, bill] = await Promise.all([
+                needsPlace ? salesOrderService.getSalesOrderById(order.id).catch(() => null) : null,
+                needsBill ? salesOrderService.getSalesOrderBill(order.id).catch(() => null) : null,
+              ]);
+              if (request === listRequest.current && (detail?.place || bill)) {
+                setOrders((current) => current.map((row) =>
+                  row.id === order.id ? new SalesOrder({
+                    ...row,
+                    ...(detail?.place ? { place: detail.place } : {}),
+                    ...(bill ? { grandTotal: bill.grandTotal } : {}),
+                  }) : row
+                ));
+              }
+            } catch {
+              // A missing table label must not block the order list.
+            }
+          }
+        };
+        void Promise.all(Array.from({ length: Math.min(3, missing.length) }, worker));
         return result;
       } catch (err) {
         const message =
@@ -209,11 +244,11 @@ export function useSalesOrderManagement(): UseSalesOrderManagementReturn {
   );
 
   const settleOrder = useCallback(
-    async (id: string, payload: SettleSalesOrderDTO) => {
+    async (id: string, payload: SettleSalesOrderDTO, allowZeroPaymentForFoc = false) => {
       try {
         setIsLoading(true);
         clearError();
-        return await salesOrderService.settleSalesOrder(id, payload);
+        return await salesOrderService.settleSalesOrder(id, payload, allowZeroPaymentForFoc);
       } catch (err) {
         const message =
           err instanceof Error ? err.message : "Failed to settle sales order";

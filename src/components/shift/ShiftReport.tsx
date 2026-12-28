@@ -11,12 +11,16 @@ export function ShiftReport({ summary }: { summary: ShiftSummary }) {
   const { t } = useTranslation();
   const head: [string, React.ReactNode][] = [
     [t("shift.till"), summary.registerName],
+    ...(summary.locationName
+      ? [[t("shift.location"), summary.locationName] as [string, React.ReactNode]]
+      : []),
     [t("shift.cashier"), summary.cashierName ?? "—"],
     [t("shift.opened"), when(summary.openedAt)],
     [t("shift.closed"), when(summary.closedAt)],
   ];
   const totals: [string, React.ReactNode][] = [
     [t("shift.sales"), `${money(summary.totalSales)} (${summary.salesCount})`],
+    [t("shift.totalDiscount"), summary.totalDiscount != null ? money(summary.totalDiscount) : "—"],
     [t("shift.refunds"), `${money(summary.totalRefunds)} (${summary.refundCount})`],
     [t("shift.net"), money(summary.netTotal)],
   ];

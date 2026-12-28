@@ -54,3 +54,17 @@ describe("SalesOrderService bill preview", () => {
     await expect(service.getSalesOrderBill("missing")).rejects.toBe(error);
   });
 });
+
+describe("SalesOrderService FOC settlement", () => {
+  it("keeps payment required for normal settlement but passes a FOC zero-payment bill to the API", async () => {
+    const settleSalesOrder = vi.fn().mockResolvedValue({ status: "COMPLETED" });
+    const service = new SalesOrderService({ settleSalesOrder } as unknown as ISalesOrderRepository);
+    const payload = { payments: [], posSessionId: "shift-1" };
+
+    await expect(service.settleSalesOrder("order-1", payload)).rejects.toThrow("At least one payment is required");
+    expect(settleSalesOrder).not.toHaveBeenCalled();
+
+    await service.settleSalesOrder("order-1", payload, true);
+    expect(settleSalesOrder).toHaveBeenCalledWith("order-1", payload);
+  });
+});

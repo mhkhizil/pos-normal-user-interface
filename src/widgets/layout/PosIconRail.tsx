@@ -14,6 +14,8 @@ export interface PosRailItem {
 interface PosIconRailProps {
   items: PosRailItem[];
   userName: string;
+  locationName?: string;
+  registerName?: string;
   profileLabel: string;
   printerLabel?: string;
   printerBadgeCount?: number;
@@ -86,6 +88,8 @@ function ChevronIcon({ flipped }: { flipped?: boolean }) {
 export function PosIconRail({
   items,
   userName,
+  locationName,
+  registerName,
   profileLabel,
   printerLabel,
   printerBadgeCount = 0,
@@ -262,28 +266,37 @@ export function PosIconRail({
 
       <button
         type="button"
-        title={profileLabel}
-        aria-label={profileLabel}
+        title={[userName, locationName, registerName].filter(Boolean).join(" · ")}
+        aria-label={[profileLabel, userName, locationName, registerName].filter(Boolean).join(", ")}
         onClick={() => {
           onProfileClick();
           onNavigate?.();
         }}
         className={[
-          "mt-2 flex h-10 shrink-0 items-center overflow-hidden rounded-full border-2 border-[#ff8a1a] bg-[#0886f0] text-sm font-bold text-white transition-[width,padding,gap] duration-200 ease-out hover:border-[#ffc83d]",
-          showLabels ? "w-full gap-2 px-2" : "w-10 justify-center gap-0 px-0",
+          "mt-2 flex shrink-0 items-center overflow-hidden border text-sm text-white transition-[width,padding,gap,background-color,border-color] duration-200 ease-out",
+          showLabels
+            ? "w-full gap-2.5 rounded-xl border-sky-500/40 bg-slate-900 px-2.5 py-2 text-left hover:border-sky-400 hover:bg-slate-800"
+            : "h-10 w-10 justify-center rounded-full border-[#ff8a1a] bg-[#0886f0] hover:border-[#ffc83d]",
         ].join(" ")}
       >
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#0886f0] text-xs font-bold">
           {userName.slice(0, 1).toUpperCase()}
         </span>
-        <span
-          className={[
-            "overflow-hidden whitespace-nowrap text-left text-xs font-semibold transition-[max-width,opacity] duration-200 ease-out",
-            showLabels ? "max-w-[8rem] opacity-100" : "max-w-0 opacity-0",
-          ].join(" ")}
-        >
-          {userName}
-        </span>
+        {showLabels ? (
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="truncate text-xs font-semibold" title={userName}>{userName}</span>
+            {locationName ? (
+              <span className="truncate text-[11px] font-medium text-slate-300" title={`${t("shell.location")}: ${locationName}`}>
+                {t("shell.location")}: {locationName}
+              </span>
+            ) : null}
+            {registerName ? (
+              <span className="truncate text-[11px] font-medium text-slate-300" title={`${t("shell.posRegister")}: ${registerName}`}>
+                {t("shell.posRegister")}: {registerName}
+              </span>
+            ) : null}
+          </span>
+        ) : null}
       </button>
       <span
         className={[

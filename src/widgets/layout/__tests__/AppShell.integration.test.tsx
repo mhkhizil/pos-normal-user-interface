@@ -9,7 +9,7 @@ import {
 import { AppShell } from "../AppShell";
 
 const mocks = vi.hoisted(() => ({
-  currentShift: null as null | { sellsAt: string[] },
+  currentShift: null as null | { sellsAt: string[]; registerName?: string },
   approve: vi.fn(),
   setActiveBranch: vi.fn(),
 }));
@@ -49,7 +49,12 @@ vi.mock("@/core/presentation/hooks/useAuth", () => ({
 }));
 
 vi.mock("@/core/presentation/hooks/usePosWorkspace", () => ({
-  usePosWorkspace: () => ({ activePosRegisterId: "register-1", currentShift: mocks.currentShift }),
+  usePosWorkspace: () => ({
+    activePosRegisterId: "register-1",
+    activeLocationName: "Main Branch",
+    posRegisters: [{ id: "register-1", name: "Front POS" }],
+    currentShift: mocks.currentShift,
+  }),
 }));
 
 vi.mock("@/core/presentation/hooks/usePrinterConnection", () => ({
@@ -77,6 +82,8 @@ function LocationDisplay() {
 describe("AppShell POS actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.currentShift = null;
+    localStorage.removeItem("pos:navExpanded");
     mocks.setActiveBranch.mockResolvedValue(undefined);
     window.innerWidth = 1280;
     window.matchMedia = vi.fn().mockImplementation((query: string) => ({
@@ -152,9 +159,29 @@ describe("AppShell POS actions", () => {
     ).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("shell.cashierTitle")).toBeInTheDocument();
     expect(screen.getByText("shell.mainMenu")).toBeInTheDocument();
+    expect(screen.getByText("shell.location: Main Branch")).toBeInTheDocument();
+    expect(screen.getByText("shell.posRegister: Front POS")).toBeInTheDocument();
     expect(document.getElementById("pos-side-menu")).toHaveClass(
       "transition-[width,padding]"
     );
+  });
+
+  it("shows the current location and POS register in the expanded profile card", () => {
+    mocks.currentShift = { sellsAt: ["BAR", "KTV", "SPA"], registerName: "Register 4" };
+    render(
+      <MemoryRouter initialEntries={["/cashier?view=menu"]}>
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route path="*" element={<LocationDisplay />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByText("shell.location: Main Branch")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "shell.expandSidebar" }));
+    expect(screen.getByText("shell.location: Main Branch")).toBeInTheDocument();
+    expect(screen.getByText("shell.posRegister: Register 4")).toBeInTheDocument();
   });
 
   it("opens an overlay menu on small screens", () => {

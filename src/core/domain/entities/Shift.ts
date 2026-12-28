@@ -29,6 +29,7 @@ export interface CurrentShift {
 export interface ShiftSummary {
   sessionId: string;
   registerName: string;
+  locationName?: string;
   cashierName: string | null;
   openedAt: string;
   closedAt: string | null;
@@ -37,6 +38,8 @@ export interface ShiftSummary {
   actualClosingCash: number | null;
   cashVariance: number | null;
   totalSales: number;
+  /** Discount already reflected in net sales, when supplied by the shift summary. */
+  totalDiscount?: number;
   totalRefunds: number;
   netTotal: number;
   salesCount: number;

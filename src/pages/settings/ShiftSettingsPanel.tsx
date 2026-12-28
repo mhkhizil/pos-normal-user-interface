@@ -14,7 +14,7 @@ const time = (iso: string) =>
 /** The shift on this till: who has it, what it has sold so far, and ending it. */
 export function ShiftSettingsPanel() {
   const { t } = useTranslation();
-  const { currentShift, activePosSessionId, shiftClosed } = usePosWorkspace();
+  const { currentShift, activeLocationName, activePosSessionId, shiftClosed } = usePosWorkspace();
   const [report, setReport] = useState<ShiftSummary | null>(null);
   const [closing, setClosing] = useState(false);
 
@@ -23,12 +23,15 @@ export function ShiftSettingsPanel() {
     let live = true;
     shiftApi()
       .summary(activePosSessionId)
-      .then((summary) => live && setReport(summary))
+      .then((summary) => live && setReport({
+        ...summary,
+        locationName: summary.locationName || activeLocationName,
+      }))
       .catch(() => undefined);
     return () => {
       live = false;
     };
-  }, [activePosSessionId]);
+  }, [activeLocationName, activePosSessionId]);
 
   const shift = activePosSessionId ? currentShift?.shift : null;
   const isRoom = currentShift?.shiftRule === "DAILY";

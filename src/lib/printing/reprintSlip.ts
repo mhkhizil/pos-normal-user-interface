@@ -152,7 +152,7 @@ export function reprintSlip(input: ReprintInput): SaleReceipt {
       ...base,
       serviceType: room.kind,
       tableOrRoom: room.number,
-      startTime: input.formatDateTime(room.openedAt),
+      startTime: input.formatDateTime(room.openedAt || order.createdAt),
       endTime: input.formatDateTime(room.closedAt || order.updatedAt),
       startTimeLabel: text.startTime,
       endTimeLabel: text.endTime,

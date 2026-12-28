@@ -65,10 +65,13 @@ export class SalesOrderService implements ISalesOrderService {
 
   async settleSalesOrder(
     id: string,
-    payload: SettleSalesOrderDTO
+    payload: SettleSalesOrderDTO,
+    allowZeroPaymentForFoc = false
   ): Promise<SettleSalesOrderResultDTO> {
     if (!id?.trim()) throw new Error("Sales order ID is required");
-    if (!payload.payments.length) throw new Error("At least one payment is required");
+    if (!payload.payments.length && !allowZeroPaymentForFoc) {
+      throw new Error("At least one payment is required");
+    }
     return this.salesOrderRepository.settleSalesOrder(id, payload);
   }
 

@@ -25,9 +25,11 @@ const money = (value: string) =>
 export function RoomOrderAlerts({
   enabled,
   printKitchen,
+  showPrintSettings = true,
 }: {
   enabled: boolean;
   printKitchen: (slip: KitchenSlip) => Promise<KitchenPrintPlan>;
+  showPrintSettings?: boolean;
 }) {
   const { t } = useTranslation();
   const [printHere, setPrintHere] = useState(readPrintSetting);
@@ -105,7 +107,7 @@ export function RoomOrderAlerts({
 
   return (
     <>
-      {settingsTarget ? createPortal(printSettings, settingsTarget) : null}
+      {settingsTarget && showPrintSettings ? createPortal(printSettings, settingsTarget) : null}
       <aside className="fixed bottom-4 right-4 z-40 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
         {alerts.slice(0, 3).map((order) => (
           <div
@@ -154,7 +156,7 @@ export function RoomOrderAlerts({
         {error ? (
           <p className="rounded bg-red-950 p-2 text-xs text-red-200">{error}</p>
         ) : null}
-        {!settingsTarget ? printSettings : null}
+        {!settingsTarget && showPrintSettings ? printSettings : null}
       </aside>
     </>
   );

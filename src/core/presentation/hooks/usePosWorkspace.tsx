@@ -29,6 +29,7 @@ interface CashierContext {
 
 interface PosWorkspaceContextType {
   activeLocationId: string;
+  activeLocationName: string;
   activePosRegisterId: string;
   activePosSessionId: string;
   posRegisters: PosRegister[];
@@ -480,10 +481,14 @@ export function PosWorkspaceProvider({ children }: { children: ReactNode }) {
   const isWorkspaceReady = Boolean(
     activeLocationId && activePosRegisterId && activePosSessionId
   );
+  const activeLocationName = inventoryLocations.find(
+    (location) => location.id === activeLocationId
+  )?.name || "";
 
   const value = useMemo(
     () => ({
       activeLocationId,
+      activeLocationName,
       activePosRegisterId,
       activePosSessionId,
       posRegisters,
@@ -497,6 +502,7 @@ export function PosWorkspaceProvider({ children }: { children: ReactNode }) {
     }),
     [
       activeLocationId,
+      activeLocationName,
       activePosRegisterId,
       activePosSessionId,
       currentShift,

@@ -91,7 +91,16 @@ vi.mock("@/core/presentation/hooks/useAuth", () => ({
 }));
 
 vi.mock("@/core/presentation/hooks/usePosWorkspace", () => ({
-  usePosWorkspace: () => ({ activePosSessionId: "session-1" }),
+  usePosWorkspace: () => ({
+    activePosSessionId: "session-1",
+    activePosRegisterId: "register-1",
+    currentShift: {
+      registerId: "register-1",
+      registerName: "Front counter",
+      shift: { id: "session-1", openedAt: "2026-04-03T08:00:00.000Z" },
+    },
+    posRegisters: [{ id: "register-1", name: "Front counter" }],
+  }),
 }));
 
 vi.mock("@/core/presentation/hooks/useSalesOrderManagement", () => ({
@@ -144,6 +153,10 @@ describe("RefundsPage", () => {
 
   it("loads the order's items and refunds one picked by name", async () => {
     render(<RefundsPage />);
+
+    expect(screen.getByText("Front counter")).toBeInTheDocument();
+    expect(screen.queryByText(/Opened 2026/)).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue("session-1")).not.toBeInTheDocument();
 
     fireEvent.change(screen.getAllByLabelText("Sales order")[0], {
       target: { value: "order-1" },

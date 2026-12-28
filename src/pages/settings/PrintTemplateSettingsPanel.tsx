@@ -125,6 +125,7 @@ const SAMPLE_LINES: PrintLine[] = [
 const SAMPLE_SHIFT: ShiftSummary = {
   sessionId: "sample",
   registerName: "Front desk",
+  locationName: "Main Branch",
   cashierName: "Aung Aung",
   openedAt: sampleTime(8, 0),
   closedAt: sampleTime(16, 0),
@@ -133,6 +134,7 @@ const SAMPLE_SHIFT: ShiftSummary = {
   actualClosingCash: null,
   cashVariance: null,
   totalSales: 70000,
+  totalDiscount: 2500,
   totalRefunds: 5000,
   netTotal: 65000,
   salesCount: 4,

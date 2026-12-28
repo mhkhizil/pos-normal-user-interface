@@ -93,6 +93,19 @@ const openRows = () =>
     .forEach((row) => fireEvent.click(row));
 
 describe("SpaBillPanel actions", () => {
+  it("folds bill details for KTV while keeping the total visible", () => {
+    localStorage.removeItem("pos:show-bill-breakdown:ktv");
+    renderPanel();
+    expect(screen.getByText("spa.servicesCharge")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "cashier.orderPanel.hideBreakdown" }));
+    expect(screen.queryByText("spa.servicesCharge")).not.toBeInTheDocument();
+    expect(screen.getByText("spa.estimatedTotal")).toBeInTheDocument();
+    expect(localStorage.getItem("pos:show-bill-breakdown:ktv")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "cashier.orderPanel.showBreakdown" }));
+    expect(screen.getByText("spa.servicesCharge")).toBeInTheDocument();
+    localStorage.removeItem("pos:show-bill-breakdown:ktv");
+  });
+
   it("puts Bill & table beside Extend and the close button, without Pause", () => {
     const { onOpenBill, onExtend, onPrimary } = renderPanel();
 

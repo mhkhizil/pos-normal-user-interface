@@ -8,6 +8,11 @@ const mocks = vi.hoisted(() => ({
   fetchOrderLines: vi.fn(),
   createOrder: vi.fn(),
   deleteOrder: vi.fn(),
+  printReceipt: vi.fn().mockResolvedValue(undefined),
+  selectedOrder: null as Record<string, unknown> | null,
+  orderLines: [] as Record<string, unknown>[],
+  sellsAt: ["BAR", "KTV", "SPA"] as string[],
+  orders: null as Record<string, unknown>[] | null,
 }));
 
 const order = {
@@ -25,6 +30,7 @@ const order = {
   customerName: "Jane Doe",
   itemSummary: "Coffee",
   itemCount: 1,
+  place: { kind: "TABLE", number: "T-05", openedAt: "2026-01-01T00:00:00.000Z" },
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
 };
@@ -81,6 +87,7 @@ vi.mock("@/core/presentation/hooks/usePosWorkspace", () => ({
   usePosWorkspace: () => ({
     activeLocationId: "location-1",
     activePosRegisterId: "register-1",
+    currentShift: { sellsAt: mocks.sellsAt },
   }),
 }));
 
@@ -98,18 +105,18 @@ vi.mock("@/core/presentation/hooks/useRoomText", () => ({
 
 vi.mock("@/core/presentation/hooks/usePrinterConnection", () => ({
   usePrinterConnection: () => ({
-    printReceipt: vi.fn().mockResolvedValue(undefined),
+    printReceipt: mocks.printReceipt,
     printKitchen: vi.fn().mockResolvedValue([]),
   }),
 }));
 
 vi.mock("@/core/presentation/hooks/useSalesOrderManagement", () => ({
   useSalesOrderManagement: () => ({
-    orders: [order],
+    orders: mocks.orders ?? [order],
     page: 1,
     totalPages: 1,
-    selectedOrder: null,
-    orderLines: [],
+    selectedOrder: mocks.selectedOrder,
+    orderLines: mocks.orderLines,
     isLoading: false,
     error: null,
     fetchOrders: mocks.fetchOrders,
@@ -137,6 +144,10 @@ vi.mock("@/core/presentation/hooks/useSalesOrderManagement", () => ({
 describe("SalesOrdersPage integration", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.selectedOrder = null;
+    mocks.orderLines = [];
+    mocks.sellsAt = ["BAR", "KTV", "SPA"];
+    mocks.orders = null;
     mocks.fetchOrders.mockResolvedValue({
       orders: [order],
       total: 1,
@@ -154,6 +165,8 @@ describe("SalesOrdersPage integration", () => {
 
     await waitFor(() => expect(mocks.fetchOrders).toHaveBeenCalled());
     expect(screen.getByText("SO-001")).toBeInTheDocument();
+    expect(screen.getByText("salesOrders.tableNumber")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "salesOrders.printCheckout" })).not.toBeInTheDocument();
     expect(screen.getByText("$10.00")).toBeInTheDocument();
     expect(screen.getByText(/Jane Doe · Dine In · Coffee/)).toBeInTheDocument();
 
@@ -190,5 +203,96 @@ describe("SalesOrdersPage integration", () => {
         limit: 50,
       });
     });
+  });
+
+  it("prints checkout and shows the completed payment row below the method in green", async () => {
+    mocks.selectedOrder = {
+      ...order,
+      status: "COMPLETED",
+      payments: [{ methodName: "Cash", amount: "10.0000" }],
+    };
+    render(<SalesOrdersPage />);
+
+    const paymentDetail = screen.getByText("salesOrders.paymentDetail").parentElement;
+    expect(paymentDetail).not.toBeNull();
+    const rows = Array.from(paymentDetail!.children);
+    expect(rows[1]).toHaveTextContent("Cash");
+    expect(rows[2]).toHaveTextContent("salesOrders.status.completed");
+    expect(rows[2]).toHaveClass("text-emerald-600");
+
+    fireEvent.click(screen.getByRole("button", { name: "salesOrders.printCheckout" }));
+    await waitFor(() => expect(mocks.printReceipt).toHaveBeenCalledTimes(1));
+  });
+
+  it("labels a completed fully comped zero bill as FOC without inventing a payment", () => {
+    mocks.selectedOrder = { ...order, status: "COMPLETED", grandTotal: "0.0000", payments: [] };
+    mocks.orderLines = [{ id: "line-1", salesOrderId: "order-1", status: "COMPED", compReasonId: "reason-foc" }];
+    render(<SalesOrdersPage />);
+
+    const paymentDetail = screen.getByText("salesOrders.paymentDetail").parentElement;
+    expect(paymentDetail?.children[1]).toHaveTextContent("salesOrders.foc");
+    expect(paymentDetail?.children[1]).toHaveTextContent("$0.00");
+    expect(paymentDetail?.children[2]).toHaveTextContent("salesOrders.status.completed");
+  });
+
+  it("does not label an ordinary zero total completed bill as FOC", () => {
+    mocks.selectedOrder = {
+      ...order, status: "COMPLETED", grandTotal: "0.0000", payments: [],
+      discountReasonId: "reason-discount", totalDiscount: "10.0000",
+    };
+    mocks.orderLines = [{ id: "line-1", salesOrderId: "order-1", status: "SERVED" }];
+    render(<SalesOrdersPage />);
+
+    expect(screen.queryByText("salesOrders.foc")).not.toBeInTheDocument();
+  });
+
+  it("requires a recorded FOC reason on every item even if the bill is zero", () => {
+    mocks.selectedOrder = { ...order, status: "COMPLETED", grandTotal: "0.0000", payments: [] };
+    mocks.orderLines = [
+      { id: "line-1", salesOrderId: "order-1", status: "COMPED", compReasonId: "reason-foc" },
+      { id: "line-2", salesOrderId: "order-1", status: "COMPED" },
+    ];
+    render(<SalesOrdersPage />);
+
+    expect(screen.queryByText("salesOrders.foc")).not.toBeInTheDocument();
+  });
+
+  it("filters KTV and SPA room orders separately from dine in", () => {
+    mocks.orders = [
+      order,
+      { ...order, id: "ktv-order", orderNumber: "SO-KTV", place: { kind: "KTV", number: "K-1" } },
+      { ...order, id: "spa-order", orderNumber: "SO-SPA", place: { kind: "SPA", number: "S-1" } },
+    ];
+    render(<SalesOrdersPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "salesOrders.serviceFilters.dineIn" }));
+    expect(screen.getByRole("button", { name: "SO-001" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "SO-KTV" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "SO-SPA" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "salesOrders.serviceFilters.ktv" }));
+    expect(screen.getByRole("button", { name: "SO-KTV" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "SO-001" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "salesOrders.serviceFilters.spa" }));
+    expect(screen.getByRole("button", { name: "SO-SPA" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "SO-KTV" })).not.toBeInTheDocument();
+  });
+
+  it("shows only the room filters enabled for the current POS register", () => {
+    mocks.sellsAt = ["BAR", "KTV"];
+    render(<SalesOrdersPage />);
+
+    expect(screen.getByRole("button", { name: "salesOrders.serviceFilters.ktv" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "salesOrders.serviceFilters.spa" })).not.toBeInTheDocument();
+  });
+
+  it("hides KTV and SPA filters on a BAR-only POS register", () => {
+    mocks.sellsAt = ["BAR"];
+    render(<SalesOrdersPage />);
+
+    expect(screen.queryByRole("button", { name: "salesOrders.serviceFilters.ktv" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "salesOrders.serviceFilters.spa" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "salesOrders.serviceFilters.dineIn" })).toBeInTheDocument();
   });
 });

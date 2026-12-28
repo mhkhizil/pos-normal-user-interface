@@ -2,7 +2,11 @@ import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SalesOrderBillDTO } from "../../../application/dtos/SalesOrderDTO";
 
-const service = vi.hoisted(() => ({ getSalesOrderBill: vi.fn() }));
+const service = vi.hoisted(() => ({
+  getSalesOrderBill: vi.fn(),
+  getSalesOrders: vi.fn(),
+  getSalesOrderById: vi.fn(),
+}));
 
 vi.mock("../../../infrastructure/di/container", () => ({
   default: { resolve: () => service },
@@ -65,5 +69,29 @@ describe("useSalesOrderManagement bill preview", () => {
     expect(result.current.error).toBeNull();
     expect(result.current.selectedOrder).toBeNull();
     expect(service.getSalesOrderBill).toHaveBeenCalledWith("order-1", undefined);
+  });
+});
+
+describe("useSalesOrderManagement order list", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("fills a missing list table from order detail without changing selection", async () => {
+    const row = { id: "order-1", serviceType: "DINE_IN", status: "DRAFT", grandTotal: "0.0000", orderNumber: "SO-1" };
+    service.getSalesOrders.mockResolvedValue({
+      orders: [row], total: 1, page: 1, limit: 20, totalPages: 1,
+    });
+    service.getSalesOrderById.mockResolvedValue({
+      ...row, place: { kind: "TABLE", number: "T-18" },
+    });
+    service.getSalesOrderBill.mockResolvedValue({ ...bill, orderId: "order-1", grandTotal: "30000.0000" });
+    const { result } = renderHook(() => useSalesOrderManagement());
+
+    await act(async () => { await result.current.fetchOrders(); });
+    await act(async () => { await vi.waitFor(() => expect(result.current.orders[0].place?.number).toBe("T-18")); });
+
+    expect(service.getSalesOrderById).toHaveBeenCalledWith("order-1");
+    expect(service.getSalesOrderBill).toHaveBeenCalledWith("order-1");
+    expect(result.current.orders[0].grandTotal).toBe("30000.0000");
+    expect(result.current.selectedOrder).toBeNull();
   });
 });

@@ -217,7 +217,7 @@ function RefundsIcon() {
 export function AppShell() {
   const { t } = useTranslation();
   const { user, setActiveBranch } = useAuth();
-  const { activePosRegisterId, activeLocationId, currentShift } = usePosWorkspace();
+  const { activePosRegisterId, activeLocationId, activeLocationName, posRegisters, currentShift } = usePosWorkspace();
   const sells = (kind: PosKind) => !currentShift || currentShift.sellsAt.includes(kind);
   const printerConnection = usePrinterConnection(
     String(user?.tenantId || ""),
@@ -257,6 +257,8 @@ export function AppShell() {
 
   const currentUserName =
     user?.nickname || user?.name || t("shell.userFallback");
+  const currentRegisterName = currentShift?.registerName ||
+    posRegisters.find((register) => register.id === activePosRegisterId)?.name || "";
   const branchIds = Array.from(
     new Set(
       (user?.branchAccess || [])
@@ -465,6 +467,8 @@ export function AppShell() {
     <PosIconRail
       items={railItems}
       userName={currentUserName}
+      locationName={activeLocationName}
+      registerName={currentRegisterName}
       profileLabel={t("settings.profileLabel")}
       printerLabel={t("shell.printer")}
       printerBadgeCount={
@@ -586,6 +590,7 @@ export function AppShell() {
     <RoomOrderAlerts
       enabled={canAccess(["hospitality:spa-session:read"])}
       printKitchen={(slip) => printerConnection.printKitchen(slip)}
+      showPrintSettings={!location.pathname.startsWith("/sales-orders")}
     />
     </>
   );

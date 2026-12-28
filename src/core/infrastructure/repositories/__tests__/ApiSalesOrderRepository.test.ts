@@ -4,6 +4,15 @@ import { ApiSalesOrderRepository } from "../ApiSalesOrderRepository";
 import type { SalesOrderBillQueryDTO } from "../../../application/dtos/SalesOrderDTO";
 
 describe("ApiSalesOrderRepository", () => {
+  it("keeps the table number from a list row with a compact place", async () => {
+    const get = vi.fn().mockResolvedValue({ data: [{
+      id: "order-1", serviceType: "DINE_IN", place: { kind: "TABLE", number: "T-05" },
+    }] });
+    const repository = new ApiSalesOrderRepository({ get } as unknown as HttpClient);
+    const result = await repository.getSalesOrders();
+    expect(result.orders[0].place).toMatchObject({ kind: "TABLE", number: "T-05" });
+  });
+
   it.each<SalesOrderBillQueryDTO>([
     { discount: "12.50", includeTax: false, includeServiceCharge: false },
     { discount: "0", includeTax: false, includeServiceCharge: true },

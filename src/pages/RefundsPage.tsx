@@ -146,7 +146,7 @@ export function RefundsPage() {
   const { t } = useTranslation();
   const { formatCurrency } = useNumberFormatter();
   const { user } = useAuth();
-  const { activePosSessionId } = usePosWorkspace();
+  const { activePosSessionId, activePosRegisterId, currentShift, posRegisters } = usePosWorkspace();
   const {
     refunds,
     selectedRefund,
@@ -168,7 +168,6 @@ export function RefundsPage() {
   const [showForm, setShowForm] = useState(true);
   const [reason, setReason] = useState("");
   const [refundMethod, setRefundMethod] = useState("CASH");
-  const [posSessionId, setPosSessionId] = useState(activePosSessionId || "");
   const [items, setItems] = useState<DraftItem[]>([newItem()]);
   const [manager, setManager] = useState<ManagerLogin>(EMPTY_MANAGER_LOGIN);
   const [notice, setNotice] = useState<string | null>(null);
@@ -178,6 +177,12 @@ export function RefundsPage() {
   const [linesOrderId, setLinesOrderId] = useState("");
 
   const tenantId = String(user?.tenantId || "");
+  const registerName = (currentShift?.registerId === activePosRegisterId
+    ? currentShift.registerName
+    : "") || posRegisters.find((register) => register.id === activePosRegisterId)?.name;
+  const sessionLabel = !activePosSessionId
+    ? t("refunds.noActiveSession")
+    : registerName || t("refunds.activeSession");
   // The order's items, so a refund reads as a product name instead of a line id.
   const lineLabels = useMemo(() => orderLineLabelsById(orderLines), [orderLines]);
   const itemOptionLabel = (line: SalesOrderLine) => {
@@ -257,7 +262,7 @@ export function RefundsPage() {
       setLocalError(t("refunds.errors.missingReason"));
       return;
     }
-    if (!posSessionId.trim()) {
+    if (!activePosSessionId) {
       setLocalError(t("refunds.errors.missingSession"));
       return;
     }
@@ -289,7 +294,7 @@ export function RefundsPage() {
           salesOrderId: orderId,
           reason: reason.trim(),
           refundMethod: refundMethod.trim(),
-          posSessionId: posSessionId.trim(),
+          posSessionId: activePosSessionId,
           items: payloadItems,
         },
         token
@@ -473,14 +478,12 @@ export function RefundsPage() {
                   onChange={(event) => setRefundMethod(event.target.value)}
                 />
               </label>
-              <label className="block text-sm font-medium">
-                {t("refunds.posSession")}
-                <input
-                  className={fieldClass}
-                  value={posSessionId}
-                  onChange={(event) => setPosSessionId(event.target.value)}
-                />
-              </label>
+              <div className="text-sm font-medium">
+                <p>{t("refunds.posSession")}</p>
+                <p className="mt-1 flex min-h-11 items-center rounded-md border border-slate-200 bg-slate-50 px-3 text-slate-900">
+                  {sessionLabel}
+                </p>
+              </div>
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold">{t("refunds.items")}</h3>

@@ -5,6 +5,7 @@ import type { ShiftSummary } from "@/core/domain/entities/Shift";
 import { ShiftReport } from "./ShiftReport";
 import { errorText, shiftApi } from "./shiftApi";
 import { useShiftPrinter } from "./useShiftPrinter";
+import { usePosWorkspace } from "@/core/presentation/hooks/usePosWorkspace";
 
 /** Ending a shift: what it sold so far, then closed, with the report ready to print. */
 export function CloseShiftDialog({
@@ -19,6 +20,7 @@ export function CloseShiftDialog({
   onCancel?: () => void;
 }) {
   const { t } = useTranslation();
+  const { activeLocationName } = usePosWorkspace();
   const [report, setReport] = useState<ShiftSummary | null>(null);
   const [closed, setClosed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -34,18 +36,22 @@ export function CloseShiftDialog({
     let live = true;
     shiftApi()
       .summary(sessionId)
-      .then((summary) => live && setReport(summary))
+      .then((summary) => live && setReport({
+        ...summary,
+        locationName: summary.locationName || activeLocationName,
+      }))
       .catch((caught) => live && setError(errorText(caught, t("cashier.errors.posSessionControl"))));
     return () => {
       live = false;
     };
-  }, [sessionId, t]);
+  }, [activeLocationName, sessionId, t]);
 
   const close = async () => {
     setBusy(true);
     setError(null);
     try {
-      setReport(await shiftApi().close(sessionId));
+      const summary = await shiftApi().close(sessionId);
+      setReport({ ...summary, locationName: summary.locationName || activeLocationName });
       setClosed(true);
       // The shift is counted and closed; now the till asks for its report.
       setAskPrint(true);
