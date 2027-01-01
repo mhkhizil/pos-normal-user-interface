@@ -14,6 +14,7 @@ import {
   defaultPrintTemplateSettings,
   isPrintTemplateType,
 } from "../../domain/entities/PrintTemplate";
+import type { PosKind } from "../../domain/entities/Shift";
 import { IPrintTemplateRepository } from "../../domain/repositories/IPrintTemplateRepository";
 import { HttpClient } from "../api/HttpClient";
 import { API_ENDPOINTS } from "../api/constants";
@@ -167,6 +168,22 @@ const toTemplate = (item: RecordValue) => {
   });
 };
 
+const toCompany = (item: RecordValue): PrintCompany => {
+  const text = (value: unknown) =>
+    typeof value === "string" && value.trim() ? value.trim() : null;
+  const city = text(item.city);
+  const address = text(item.address);
+  return {
+    name: text(item.name) || "",
+    legalName: text(item.legalName),
+    address: address && city && !address.includes(city) ? `${address}, ${city}` : address || city,
+    phone: text(item.phone),
+    email: text(item.email),
+    logoUrl: text(item.logoUrl),
+    ownName: item.ownName === true,
+  };
+};
+
 export class ApiPrintTemplateRepository implements IPrintTemplateRepository {
   constructor(private readonly httpClient: HttpClient) {}
 
@@ -238,17 +255,16 @@ export class ApiPrintTemplateRepository implements IPrintTemplateRepository {
       API_ENDPOINTS.PRINT_TEMPLATES.COMPANY
     );
     const item = unwrap(response) || {};
-    const text = (value: unknown) =>
-      typeof value === "string" && value.trim() ? value.trim() : null;
-    const city = text(item.city);
-    const address = text(item.address);
+    const areas = asRecord(item.areas);
+    const areaCompany = (area: PosKind) => {
+      const found = asRecord(areas?.[area]);
+      return found && toCompany(found);
+    };
     return {
-      name: text(item.name) || "",
-      legalName: text(item.legalName),
-      address: address && city && !address.includes(city) ? `${address}, ${city}` : address || city,
-      phone: text(item.phone),
-      email: text(item.email),
-      logoUrl: text(item.logoUrl),
+      ...toCompany(item),
+      ...(areas
+        ? { areas: { BAR: areaCompany("BAR"), SPA: areaCompany("SPA"), KTV: areaCompany("KTV") } }
+        : {}),
     };
   }
 }

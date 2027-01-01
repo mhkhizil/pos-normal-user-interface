@@ -21,6 +21,7 @@ export function cardSlip(
     // A card is topped up at the cashier, so the slip prints on the bar's counter
     // rather than on every checkout printer of the outlet.
     area: "BAR",
+    wholeShop: true,
     receiptId: receipt.receiptId,
     paidAt: receipt.printedAt,
     facts: [

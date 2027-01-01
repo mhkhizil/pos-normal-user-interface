@@ -771,7 +771,7 @@
       "address": "Address",
       "contact": "Phone",
       "email": "Email",
-      "noLogo": "This business has no logo yet. Add a Logo URL to the tenant in admin to print one.",
+      "noLogo": "No logo is set for these slips. Add one in admin under Shop settings, Shop information.",
       "item": "Item",
       "fontSize": "Font size",
       "small": "Small",

@@ -123,6 +123,18 @@ describe("receipt design", () => {
     expect(rows.every((row) => row.length <= 32)).toBe(true);
   });
 
+  it("prints the outlet under the shop's name, but not under a name of the slip's own", () => {
+    const slip = { title: "Receipt", outletName: "Esperado", lines: [], total: "0" };
+    const plain = buildSaleReceiptLines({ ...slip, company: { name: "Grand Spa" } }).join("\n");
+    expect(plain).toContain("Esperado");
+    const own = buildSaleReceiptLines({
+      ...slip,
+      company: { name: "ABC Lounge", ownName: true },
+    }).join("\n");
+    expect(own).toContain("ABC LOUNGE");
+    expect(own).not.toMatch(/esperado/i);
+  });
+
   it("prints the company name wide and bold on the printer", () => {
     const printed = formatSaleReceipt({ title: "Receipt", company, lines: [], total: "0" });
     expect(printed).toContain("\x1b!\x08\x1d!\x01GRAND SPA");

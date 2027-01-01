@@ -1,3 +1,5 @@
+import type { PosKind } from "./Shift";
+
 export const PRINT_TEMPLATE_TYPES = ["RECEIPT", "KITCHEN", "FINANCE", "SHIFT"] as const;
 export type PrintTemplateType = (typeof PRINT_TEMPLATE_TYPES)[number];
 
@@ -17,7 +19,18 @@ export interface PrintCompany {
   phone?: string | null;
   email?: string | null;
   logoUrl?: string | null;
+  /** Slips go by another name than the shop's, so the outlet name stays off them. */
+  ownName?: boolean;
+  /** The same, as each area's bills are headed. Missing on an older server. */
+  areas?: Partial<Record<PosKind, Omit<PrintCompany, "areas">>>;
 }
+
+/** What a bill from this area is headed with; a whole-shop slip has no area. */
+export const printCompanyOf = (
+  company: PrintCompany | null,
+  area?: PosKind
+): PrintCompany | null => (area && company?.areas?.[area]) || company;
+
 export type PrintTemplateSource = "LOCATION" | "TENANT" | "BUILTIN";
 
 export interface PrintTemplateSettings {

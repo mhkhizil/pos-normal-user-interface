@@ -9,6 +9,7 @@ import {
   PriceCurrency,
   PrintCompany,
   PrintTemplateType,
+  printCompanyOf,
 } from "../../domain/entities/PrintTemplate";
 import type { ApiVenueSettingRepository } from "../../infrastructure/repositories/ApiVenueSettingRepository";
 import container from "../../infrastructure/di/container";
@@ -62,23 +63,49 @@ import {
   takesArea,
 } from "@/lib/pos/printerBindingStorage";
 
-/** The company prints are headed with, loaded once per signed-in company. */
-const companies = new Map<string, Promise<PrintCompany | null>>();
+const COMPANY_FRESH_MS = 60_000;
+const COMPANY_REFRESH_WAIT_MS = 1_500;
 
-export const printCompanyFor = (tenantId: string) => {
-  let company = companies.get(tenantId);
-  if (!company) {
-    company = container
+interface LoadedCompany {
+  company: PrintCompany | null;
+  loadedAt: number;
+}
+
+const companies = new Map<string, LoadedCompany>();
+const companyLoads = new Map<string, Promise<PrintCompany | null>>();
+
+const loadCompany = (tenantId: string) => {
+  let load = companyLoads.get(tenantId);
+  if (!load) {
+    load = container
       .resolve<IPrintTemplateService>("printTemplateService")
       .company()
-      .then((found) => (found.name ? found : null))
-      .catch(() => {
-        companies.delete(tenantId);
-        return null;
-      });
-    companies.set(tenantId, company);
+      .then((found) => {
+        const company = found.name ? found : null;
+        companies.set(tenantId, { company, loadedAt: Date.now() });
+        return company;
+      })
+      .catch(() => companies.get(tenantId)?.company ?? null)
+      .finally(() => companyLoads.delete(tenantId));
+    companyLoads.set(tenantId, load);
   }
-  return company;
+  return load;
+};
+
+/**
+ * The company prints are headed with. Read again after a minute so a name changed
+ * in admin reaches the next slip, without holding the slip up on a slow network.
+ */
+export const printCompanyFor = async (tenantId: string): Promise<PrintCompany | null> => {
+  const known = companies.get(tenantId);
+  if (!known) return loadCompany(tenantId);
+  if (Date.now() - known.loadedAt < COMPANY_FRESH_MS) return known.company;
+  return Promise.race([
+    loadCompany(tenantId),
+    new Promise<PrintCompany | null>((resolve) =>
+      setTimeout(() => resolve(known.company), COMPANY_REFRESH_WAIT_MS)
+    ),
+  ]);
 };
 
 /** The money receipts print amounts in, loaded once per signed-in company. */
@@ -659,7 +686,10 @@ export function usePrinterConnection(
         const paperWidth = slip.paperWidth || resolved?.paperWidth;
         const company =
           slip.company === undefined && place !== "FINANCE"
-            ? await printCompanyFor(tenantId)
+            ? printCompanyOf(
+                await printCompanyFor(tenantId),
+                slip.wholeShop ? undefined : slip.area
+              )
             : slip.company;
         const currency = slip.currency || (await printCurrencyFor(tenantId));
         const logoOn = template ? template.header.logo : place === "CHECKOUT";
@@ -751,7 +781,7 @@ export function usePrinterConnection(
             }
           : undefined;
       // A KTV room is printed under the tenant's own name, loaded once per company.
-      const company = await printCompanyFor(tenantId);
+      const company = printCompanyOf(await printCompanyFor(tenantId), "KTV");
       const plan = await printKitchen(
         {
           ...kdsTicketSlip(enriched, company?.name),
