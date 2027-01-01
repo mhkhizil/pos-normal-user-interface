@@ -9,6 +9,7 @@ import {
   PrintTemplateSettings,
   PrintTemplateType,
   defaultPrintTemplateSettings,
+  printCompanyOf,
 } from "@/core/domain/entities/PrintTemplate";
 import { useAuth } from "@/core/presentation/hooks/useAuth";
 import { usePosWorkspace } from "@/core/presentation/hooks/usePosWorkspace";
@@ -252,7 +253,9 @@ export function PrintTemplateSettingsPanel() {
     };
   }, [user?.tenantId]);
 
-  const logoUrl = company?.logoUrl;
+  // The sample bill is a KTV room's; a shift report is the whole shop's.
+  const shown = printCompanyOf(company, draft.type === "SHIFT" ? undefined : "KTV");
+  const logoUrl = shown?.logoUrl;
   useEffect(() => {
     if (!logoUrl) return;
     let cancelled = false;
@@ -614,7 +617,7 @@ export function PrintTemplateSettingsPanel() {
 
         <section className="rounded-xl bg-white p-4 shadow-sm">
           <h3 className="font-semibold">{t("settings.printTemplate.header")}</h3>
-          {settings.header.logo && company && !company.logoUrl ? (
+          {settings.header.logo && shown && !shown.logoUrl ? (
             <p className="text-xs leading-5 text-amber-700">{t("settings.printTemplate.noLogo")}</p>
           ) : null}
           {headerFields.map((field) => (
@@ -799,7 +802,7 @@ export function PrintTemplateSettingsPanel() {
           paperWidth={draft.paperWidth}
           type={draft.type}
           outletName={t("settings.printTemplate.previewOutlet")}
-          company={company}
+          company={shown}
           currency={currency}
           logo={logoUrl ? logo : null}
         />

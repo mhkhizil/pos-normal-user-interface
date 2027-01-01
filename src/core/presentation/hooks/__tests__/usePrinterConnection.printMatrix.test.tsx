@@ -177,3 +177,78 @@ describe("a fired ticket reaches the station, not the till", () => {
     expect(mocks.printReceipt).not.toHaveBeenCalled();
   });
 });
+
+describe("each area's slips are headed with its own name", () => {
+  const shop = {
+    name: "ABC Lounge",
+    ownName: true,
+    areas: {
+      BAR: { name: "ABC Restaurant", ownName: true },
+      SPA: { name: "Lotus Spa", ownName: true },
+      KTV: { name: "XYZ KTV", ownName: true },
+    },
+  };
+  const ready = async (tenant: string) => {
+    savePrinterBinding(
+      tenant,
+      registerId,
+      {
+        id: `till-${tenant}`,
+        transport: "NETWORK",
+        displayName: "Till",
+        host: "10.2.0.1",
+        port: 9100,
+        sectors: ["CHECKOUT"],
+        lastVerifiedAt: "",
+      },
+      true
+    );
+    const { result } = renderHook(() => usePrinterConnection(tenant, registerId, "location-1"));
+    await waitFor(() => expect(result.current.isConnected).toBe(true));
+    return result;
+  };
+  const headings = () =>
+    mocks.printReceipt.mock.calls.map(([, slip]) => slip.company?.name);
+  const slip = { title: "RECEIPT", lines: [], total: "1000" };
+
+  it("uses the area's name, and the main one for whole-shop slips", async () => {
+    mocks.company.mockResolvedValue(shop);
+    const result = await ready("tenant-areas");
+    await act(async () => {
+      await result.current.printReceipt({ ...slip, area: "BAR" });
+      await result.current.printReceipt({ ...slip, area: "SPA" });
+      await result.current.printReceipt({ ...slip, area: "KTV" });
+      await result.current.printReceipt({ ...slip, area: "BAR", wholeShop: true });
+      await result.current.printReceipt(slip);
+    });
+    expect(headings()).toEqual([
+      "ABC Restaurant",
+      "Lotus Spa",
+      "XYZ KTV",
+      "ABC Lounge",
+      "ABC Lounge",
+    ]);
+  });
+
+  it("picks up a changed name after a minute, and keeps the old one if that fails", async () => {
+    const now = vi.spyOn(Date, "now");
+    const start = 1_900_000_000_000;
+    try {
+      now.mockReturnValue(start);
+      mocks.company.mockResolvedValue({ name: "Old name" });
+      const result = await ready("tenant-rename");
+      await act(async () => result.current.printReceipt(slip));
+      mocks.company.mockResolvedValue({ name: "New name" });
+      now.mockReturnValue(start + 30_000);
+      await act(async () => result.current.printReceipt(slip));
+      now.mockReturnValue(start + 61_000);
+      await act(async () => result.current.printReceipt(slip));
+      mocks.company.mockRejectedValue(new Error("offline"));
+      now.mockReturnValue(start + 200_000);
+      await act(async () => result.current.printReceipt(slip));
+      expect(headings()).toEqual(["Old name", "Old name", "New name", "New name"]);
+    } finally {
+      now.mockRestore();
+    }
+  });
+});
