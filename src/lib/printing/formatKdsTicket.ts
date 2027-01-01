@@ -93,6 +93,8 @@ export interface KitchenSlip extends PrintParty {
 }
 
 export interface SaleReceipt extends PrintParty {
+  /** About the whole shop, so headed with its main name whatever area it prints at. */
+  wholeShop?: boolean;
   title: string;
   receiptId?: string;
   lines: PrintLine[];
@@ -736,6 +738,7 @@ function receiptLayout(receipt: SaleReceipt): Layout {
   if (
     (settings ? settings.header.outletName : true) &&
     receipt.outletName &&
+    !company?.ownName &&
     receipt.outletName !== company?.name
   ) {
     layout.line(receipt.outletName, { align: "center", bold: !company?.name });
