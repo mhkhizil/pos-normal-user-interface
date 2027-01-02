@@ -16,6 +16,7 @@ import {
   isStaleWaitlistEntry,
   waitlistElapsedMinutes,
 } from "@/lib/pos/waitlistDuration";
+import { tablesAtLocation, zonesAtLocation } from "@/lib/pos/locationScope";
 import {
   selectWaitlistTables,
   tableFitsParty,
@@ -105,7 +106,7 @@ export function WaitlistPage() {
   const {
     waitlistEntries,
     diningTables,
-    diningZones,
+    diningZones: allDiningZones,
     isLoading,
     error,
     fetchWaitlist,
@@ -136,6 +137,10 @@ export function WaitlistPage() {
 
   const tenantId = String(user?.tenantId || "");
   const locationId = activeLocationId;
+  const diningZones = useMemo(
+    () => zonesAtLocation(allDiningZones, locationId),
+    [allDiningZones, locationId]
+  );
 
   useEffect(() => {
     if (!tenantId) return;
@@ -226,15 +231,17 @@ export function WaitlistPage() {
   );
 
   const seatableTables = useMemo(() => {
-    return selectWaitlistTables(diningTables, {
+    return selectWaitlistTables(tablesAtLocation(diningTables, allDiningZones, locationId), {
       getSession: getLatestSessionByTableId,
       preferredZoneId: selectedEntry?.preferredZoneId,
       zones: diningZones,
       partySize: selectedEntry?.partySize,
     });
   }, [
+    allDiningZones,
     diningTables,
     diningZones,
+    locationId,
     getLatestSessionByTableId,
     selectedEntry?.partySize,
     selectedEntry?.preferredZoneId,
@@ -246,8 +253,8 @@ export function WaitlistPage() {
   );
 
   const zoneNameById = useMemo(
-    () => new Map(diningZones.map((zone) => [zone.id, zone.name])),
-    [diningZones]
+    () => new Map(allDiningZones.map((zone) => [zone.id, zone.name])),
+    [allDiningZones]
   );
 
   useEffect(() => {

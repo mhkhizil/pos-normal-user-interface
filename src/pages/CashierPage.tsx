@@ -30,6 +30,7 @@ import { modifierPrintText } from "@/lib/printing/modifierText";
 import { chosenOf, modifierExtra, modifierKey } from "@/lib/modifiers/choices";
 import { sessionPrintTimes } from "@/lib/printing/formatKdsTicket";
 import { menuProductFilter } from "@/lib/pos/menuProducts";
+import { soldAtLocation, tablesAtLocation, zonesAtLocation } from "@/lib/pos/locationScope";
 import {
   buildMenuCategories,
   productInMenuCategory,
@@ -162,7 +163,7 @@ export function CashierPage() {
     selectedOrder,
     selectedOrderLines,
     paymentMethods,
-    diningZones,
+    diningZones: allDiningZones,
     diningTables,
     tableSessions,
     inventoryLocations,
@@ -650,14 +651,24 @@ export function CashierPage() {
       selectedOrder.id === primaryTableOrderId
   );
 
+  const diningZones = useMemo(
+    () => zonesAtLocation(allDiningZones, activeLocationId),
+    [activeLocationId, allDiningZones]
+  );
+  const floorTables = useMemo(
+    () => tablesAtLocation(diningTables, allDiningZones, activeLocationId),
+    [activeLocationId, allDiningZones, diningTables]
+  );
+
   const menuBaseProducts = useMemo(
     () =>
       products.filter(
         (product) =>
           product.kind !== "RENTAL" &&
-          (!product.soldAt?.length || product.soldAt.includes("BAR"))
+          (!product.soldAt?.length || product.soldAt.includes("BAR")) &&
+          soldAtLocation(product, activeLocationId)
       ),
-    [products]
+    [activeLocationId, products]
   );
 
   const { mains: menuMainCategories, paths: menuCategoryPaths } = useMemo(
@@ -1429,7 +1440,7 @@ export function CashierPage() {
       return "ALL";
     };
 
-    return diningTables.filter((table) => {
+    return floorTables.filter((table) => {
       if (zoneFilter !== "ALL" && table.zoneId !== zoneFilter) return false;
       if (statusFilter === "ALL") return true;
       return (
@@ -1438,7 +1449,7 @@ export function CashierPage() {
       );
     });
   }, [
-    diningTables,
+    floorTables,
     getLatestSessionByTableId,
     statusFilter,
     zoneFilter,
@@ -1446,10 +1457,10 @@ export function CashierPage() {
 
   const tablesInZone = useMemo(
     () =>
-      diningTables.filter(
+      floorTables.filter(
         (table) => zoneFilter === "ALL" || table.zoneId === zoneFilter
       ),
-    [diningTables, zoneFilter]
+    [floorTables, zoneFilter]
   );
 
   const boardMetrics = useMemo(() => {
@@ -4139,7 +4150,7 @@ export function CashierPage() {
         <SplitItemsDialog
           session={selectedOrderSession}
           lines={selectedOrderLines}
-          tables={diningTables}
+          tables={floorTables}
           sessions={tableSessions}
           isBusy={isLoading}
           menuName={(line) => {
@@ -4153,7 +4164,7 @@ export function CashierPage() {
         <TableSeatingDialog
           mode={seatingMode}
           session={selectedOrderSession}
-          tables={diningTables}
+          tables={floorTables}
           sessions={tableSessions}
           isBusy={isLoading}
           onConfirm={(change) => void handleSeatingChange(change)}
