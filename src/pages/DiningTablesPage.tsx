@@ -10,6 +10,8 @@ import {
 import { DiningTable } from "@/core/domain/entities/Cashier";
 import { useAuth } from "@/core/presentation/hooks/useAuth";
 import { useDiningTableManagement } from "@/core/presentation/hooks/useDiningTableManagement";
+import { usePosWorkspace } from "@/core/presentation/hooks/usePosWorkspace";
+import { zonesAtLocation } from "@/lib/pos/locationScope";
 
 const TILE = 96;
 const GAP = 16;
@@ -77,7 +79,7 @@ export function DiningTablesPage() {
   const { user } = useAuth();
   const {
     tables,
-    zones,
+    zones: allZones,
     page,
     totalPages,
     total,
@@ -90,6 +92,11 @@ export function DiningTablesPage() {
     changeStatus,
     deleteTable,
   } = useDiningTableManagement();
+  const { activeLocationId } = usePosWorkspace();
+  const zones = useMemo(
+    () => zonesAtLocation(allZones, activeLocationId),
+    [activeLocationId, allZones]
+  );
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [search, setSearch] = useState("");
   const [zoneId, setZoneId] = useState("ALL");
@@ -126,12 +133,13 @@ export function DiningTablesPage() {
       page: currentPage,
       limit: 48,
       search: search.trim() || undefined,
+      locationId: activeLocationId || undefined,
       zoneId: zoneId === "ALL" ? undefined : zoneId,
       status: status === "ALL" ? undefined : status,
       sortBy: "tableNumber",
       sortOrder: "asc",
     }).catch(() => undefined);
-  }, [currentPage, listTables, search, status, zoneId]);
+  }, [activeLocationId, currentPage, listTables, search, status, zoneId]);
 
   const zoneName = useMemo(
     () => new Map(zones.map((zone) => [zone.id, zone.name])),

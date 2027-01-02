@@ -62,6 +62,8 @@ export class Product {
   kind?: "ITEM" | "SERVICE" | "RENTAL";
   /** POS areas it is sold at; empty means every area. */
   soldAt?: ("BAR" | "SPA" | "KTV")[];
+  /** Locations it is sold at; empty or missing means every location. */
+  locationIds?: string[];
   soldBy?: "EACH" | "TIME";
   /** TIME: minutes one unit buys (60 = per hour) and the fewest units sold. */
   timeBlockMinutes?: number | null;
@@ -348,6 +350,8 @@ export class DiningZone {
   tenantId!: string;
   name!: string;
   sortOrder!: number;
+  /** Null or missing: on every location's floor. */
+  locationId?: string | null;
   layoutSvg?: string;
 
   constructor(data: Partial<DiningZone>) {

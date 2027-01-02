@@ -13,6 +13,7 @@ import {
   withVariant,
 } from "@/lib/pos/orderListDisplay";
 import { isPendingKdsLine } from "@/lib/pos/kdsLines";
+import { soldAtLocation } from "@/lib/pos/locationScope";
 import { useLocation, useNavigate } from "react-router-dom";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { Button } from "@/components/ui/Button";
@@ -958,9 +959,10 @@ export function SpaBoardPage({ kind = "spa" }: { kind?: RoomKind }) {
           !rateProductIds.has(product.id) &&
           !ROOM_CATEGORIES.includes(product.categoryName || "") &&
           (!product.soldAt?.length || product.soldAt.includes(area)) &&
+          soldAtLocation(product, activeLocationId) &&
           (!isSpa || !product.askWhoServed)
       ),
-    [area, isSpa, products, rateProductIds]
+    [activeLocationId, area, isSpa, products, rateProductIds]
   );
   const freePackageNotes = freePackages.length ? (
     <div className="space-y-1">

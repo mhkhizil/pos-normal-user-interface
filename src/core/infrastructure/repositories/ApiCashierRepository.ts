@@ -1204,6 +1204,7 @@ const toProduct = (item: Record<string, unknown>) => {
             area === "BAR" || area === "SPA" || area === "KTV"
         )
       : [],
+    locationIds: Array.isArray(item.locationIds) ? item.locationIds.map(String) : [],
     soldBy: item.soldBy === "TIME" ? "TIME" : "EACH",
     timeBlockMinutes: toNumber(item.timeBlockMinutes) ?? null,
     minimumBlocks: toNumber(item.minimumBlocks) ?? null,
@@ -1741,6 +1742,7 @@ export class ApiCashierRepository implements ICashierRepository {
             tenantId: String(item.tenantId || ""),
             name: String(item.name || ""),
             sortOrder: Number(item.sortOrder || 0),
+            locationId: item.locationId ? String(item.locationId) : null,
             layoutSvg: item.layoutSvg ? String(item.layoutSvg) : undefined,
           })
       )

@@ -16,6 +16,7 @@ import { useCustomerManagement } from "@/core/presentation/hooks/useCustomerMana
 import { useGuestWalletManagement } from "@/core/presentation/hooks/useGuestWalletManagement";
 import { usePosWorkspace } from "@/core/presentation/hooks/usePosWorkspace";
 import { useNumberFormatter } from "@/lib/i18n/formatters";
+import { soldAtLocation } from "@/lib/pos/locationScope";
 import { EMPTY_MANAGER_LOGIN, ManagerLogin, managerLoginFilled } from "@/lib/pos/managerLogin";
 import {
   canRelabel,
@@ -154,9 +155,14 @@ export function EditOrderDialog({
     const term = search.trim().toLowerCase();
     if (!term) return [];
     return products
-      .filter((product) => product.kind !== "RENTAL" && product.name.toLowerCase().includes(term))
+      .filter(
+        (product) =>
+          product.kind !== "RENTAL" &&
+          soldAtLocation(product, order.locationId) &&
+          product.name.toLowerCase().includes(term)
+      )
       .slice(0, 8);
-  }, [products, search]);
+  }, [order.locationId, products, search]);
 
   if (!state || !initial) {
     return (
