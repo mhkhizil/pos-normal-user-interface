@@ -156,6 +156,7 @@ export interface SalesOrderFilterDTO extends PaginatedQueryDTO {
 }
 
 export interface DiningTableFilterDTO extends PaginatedQueryDTO {
+  locationId?: string;
   zoneId?: string;
   status?: DiningTableStatus;
 }
